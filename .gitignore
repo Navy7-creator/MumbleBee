@@ -1,0 +1,38 @@
+node_modules/
+
+# Local environment files; keep example templates shareable.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.env
+
+# Local credentials and private keys.
+credentials*.json
+*-credentials.json
+service-account*.json
+secrets/
+.secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Local databases and generated data.
+.data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-*
+*.dump
+*.backup
+
+# Generated output and logs.
+server/dist/
+client/dist/
+coverage/
+*.log

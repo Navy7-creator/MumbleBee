@@ -1,0 +1,461 @@
+import { Modality } from '@google/genai';
+import { v4 as uuidv4 } from 'uuid';
+import { WebSocket } from 'ws';
+import { config } from '../config.js';
+import { getLanguageConfig } from '../config/languages.js';
+import { buildTutorSystemInstruction } from '../prompts/tutorPrompt.js';
+import { processTurnMemoryAsync } from '../services/extractor.js';
+import { getGeminiBetaClient, isGeminiConfigured } from '../services/geminiClient.js';
+import { isGeminiRateLimited } from '../services/geminiFallback.js';
+import { getTranscriptPronunciationGuide, translateTranscriptText } from '../services/translator.js';
+import { getProfileWithTutorPreferences } from '../services/supabaseTutorPreferences.js';
+function safeSend(ws, payload) {
+    if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+    }
+}
+export function attachTutorWebSocket(wss, store, sessionMemory) {
+    wss.on('connection', (ws, _req) => {
+        let sessionId = uuidv4();
+        let userId = config.defaultUserId;
+        let lessonId = null;
+        let liveSession = null;
+        let isClosing = false;
+        let currentTurnId = uuidv4();
+        let userBuffer = '';
+        let tutorBuffer = '';
+        let activeTargetLanguage = 'Korean';
+        let activeNativeLanguage = 'English';
+        let lastModality = 'voice';
+        let turnCount = 0;
+        let totalExtractedCount = 0;
+        // Non-blocking bilingual translation state per speaker in current turn
+        const translationState = {
+            user: { inFlight: false, pendingText: null, lastEnglish: '', seq: 0 },
+            tutor: { inFlight: false, pendingText: null, lastEnglish: '', seq: 0 },
+        };
+        const joinChunk = (existing, incoming) => {
+            if (!existing)
+                return incoming;
+            if (!incoming)
+                return existing;
+            if (/^\s/.test(incoming) || /\s$/.test(existing) || /^[.,!?;:]/.test(incoming)) {
+                return `${existing}${incoming}`;
+            }
+            return `${existing} ${incoming}`;
+        };
+        const schedulePairedTranslation = (turnId, speaker, koreanText, isFinal) => {
+            const clean = koreanText.trim();
+            if (!clean)
+                return;
+            const st = translationState[speaker];
+            st.seq += 1;
+            const mySeq = st.seq;
+            if (st.inFlight) {
+                st.pendingText = clean;
+                return;
+            }
+            st.inFlight = true;
+            void (async () => {
+                try {
+                    const englishTranslation = await translateTranscriptText(clean, activeTargetLanguage, activeNativeLanguage);
+                    const pronunciationGuide = isFinal
+                        ? await getTranscriptPronunciationGuide(clean, activeTargetLanguage)
+                        : '';
+                    if (isClosing)
+                        return;
+                    if (englishTranslation) {
+                        st.lastEnglish = englishTranslation;
+                    }
+                    if (mySeq === st.seq || isFinal) {
+                        safeSend(ws, {
+                            type: 'transcript',
+                            id: `${turnId}-${speaker}`,
+                            speaker,
+                            text: clean,
+                            koreanText: clean,
+                            englishTranslation: englishTranslation || st.lastEnglish,
+                            pronunciationGuide,
+                            isFinal,
+                            turnId,
+                        });
+                    }
+                }
+                finally {
+                    st.inFlight = false;
+                    const nextText = st.pendingText;
+                    st.pendingText = null;
+                    if (nextText && nextText !== clean && !isClosing) {
+                        schedulePairedTranslation(turnId, speaker, nextText, isFinal);
+                    }
+                }
+            })();
+        };
+        const emitTranscriptChunk = (turnId, speaker, koreanText, isFinal) => {
+            const clean = koreanText.trim();
+            if (!clean)
+                return;
+            safeSend(ws, {
+                type: 'transcript',
+                id: `${turnId}-${speaker}`,
+                speaker,
+                text: clean,
+                koreanText: clean,
+                englishTranslation: translationState[speaker].lastEnglish,
+                pronunciationGuide: '',
+                isFinal,
+                turnId,
+            });
+            schedulePairedTranslation(turnId, speaker, clean, isFinal);
+        };
+        const flushTurnToMemory = async () => {
+            const userText = userBuffer.trim();
+            const tutorText = tutorBuffer.trim();
+            const finishedTurnId = currentTurnId;
+            const finalTutorEn = translationState.tutor.lastEnglish;
+            userBuffer = '';
+            tutorBuffer = '';
+            translationState.user = { inFlight: false, pendingText: null, lastEnglish: '', seq: 0 };
+            translationState.tutor = { inFlight: false, pendingText: null, lastEnglish: '', seq: 0 };
+            currentTurnId = uuidv4();
+            if (!userText && !tutorText) {
+                return;
+            }
+            if (tutorText) {
+                const pronunciationGuide = await getTranscriptPronunciationGuide(tutorText, activeTargetLanguage);
+                safeSend(ws, {
+                    type: 'transcript',
+                    id: `${finishedTurnId}-tutor`,
+                    speaker: 'tutor',
+                    text: tutorText,
+                    koreanText: tutorText,
+                    englishTranslation: finalTutorEn,
+                    pronunciationGuide,
+                    isFinal: true,
+                    turnId: finishedTurnId,
+                });
+                if (!finalTutorEn) {
+                    void translateTranscriptText(tutorText, activeTargetLanguage, activeNativeLanguage).then((en) => {
+                        if (en && !isClosing) {
+                            safeSend(ws, {
+                                type: 'transcript',
+                                id: `${finishedTurnId}-tutor`,
+                                speaker: 'tutor',
+                                text: tutorText,
+                                koreanText: tutorText,
+                                englishTranslation: en,
+                                pronunciationGuide,
+                                isFinal: true,
+                                turnId: finishedTurnId,
+                            });
+                        }
+                    });
+                }
+            }
+            turnCount += 1;
+            const now = new Date().toISOString();
+            if (userText) {
+                sessionMemory.appendTurn(sessionId, userId, {
+                    role: 'user',
+                    text: userText,
+                    timestamp: now,
+                    modality: lastModality,
+                });
+            }
+            if (tutorText) {
+                sessionMemory.appendTurn(sessionId, userId, {
+                    role: 'tutor',
+                    text: tutorText,
+                    timestamp: now,
+                    modality: lastModality,
+                });
+            }
+            safeSend(ws, { type: 'turn_complete', turnId: finishedTurnId });
+            // Asynchronous Tier 2 background extraction worker (non-blocking)
+            void (async () => {
+                try {
+                    const profile = await getProfileWithTutorPreferences(store, userId);
+                    const summary = await processTurnMemoryAsync(store, {
+                        userId,
+                        sessionId,
+                        userTranscript: userText,
+                        tutorTranscript: tutorText,
+                        modality: lastModality,
+                        profile,
+                    });
+                    if (summary.savedVocabulary.length > 0 || summary.recordedErrorsCount > 0) {
+                        totalExtractedCount += summary.savedVocabulary.length;
+                        safeSend(ws, {
+                            type: 'memory_extracted',
+                            savedVocabulary: summary.savedVocabulary,
+                            recordedErrorsCount: summary.recordedErrorsCount,
+                            corrections: summary.corrections,
+                        });
+                    }
+                }
+                catch (err) {
+                    console.warn('[ws/tutor] Background extraction failed:', err.message);
+                }
+            })();
+        };
+        const connectToGeminiLive = async (startMsg) => {
+            userId = startMsg.userId || config.defaultUserId;
+            lessonId = startMsg.lessonId || null;
+            if (startMsg.resumeSessionId) {
+                sessionId = startMsg.resumeSessionId;
+            }
+            const profile = await getProfileWithTutorPreferences(store, userId);
+            activeTargetLanguage = profile.targetLanguage || 'Korean';
+            activeNativeLanguage = profile.nativeLanguage || 'English';
+            const langCfg = getLanguageConfig(profile.targetLanguage);
+            const [dueVocab, activeLesson] = await Promise.all([
+                store.getDueVocabularyForReinforcement(userId, 3, profile.targetLanguage),
+                lessonId ? store.getLesson(lessonId) : Promise.resolve(null),
+            ]);
+            const dueWordsSummary = dueVocab.map((v) => ({
+                id: v.id,
+                wordOrPhrase: v.wordOrPhrase,
+                nativeTranslation: v.nativeTranslation,
+                sourceType: v.sourceType,
+            }));
+            if (!isGeminiConfigured()) {
+                safeSend(ws, {
+                    type: 'session_ready',
+                    sessionId,
+                    mode: 'unconfigured',
+                    model: config.models.live,
+                    dueWords: dueWordsSummary,
+                    message: 'GEMINI_API_KEY is not configured in .env. Set GEMINI_API_KEY on the server to stream real-time Gemini 3.8 Live voice & vision.',
+                });
+                return;
+            }
+            const ai = getGeminiBetaClient();
+            if (!ai)
+                return;
+            const systemInstruction = buildTutorSystemInstruction({
+                profile,
+                dueVocabulary: dueVocab,
+                activeLesson,
+                screenContext: startMsg.screenContext,
+            });
+            const [previousTurns, resumeHandle] = await Promise.all([
+                sessionMemory.getTurnsAsync(sessionId),
+                sessionMemory.getResumptionHandleAsync(sessionId),
+            ]);
+            try {
+                liveSession = await ai.live.connect({
+                    model: config.models.live,
+                    config: {
+                        responseModalities: [Modality.AUDIO],
+                        systemInstruction: { parts: [{ text: systemInstruction }] },
+                        speechConfig: {
+                            voiceConfig: {
+                                prebuiltVoiceConfig: { voiceName: langCfg.voiceName },
+                            },
+                        },
+                        inputAudioTranscription: {},
+                        outputAudioTranscription: {},
+                        contextWindowCompression: { slidingWindow: {} },
+                        sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
+                    },
+                    callbacks: {
+                        onopen: () => {
+                            safeSend(ws, {
+                                type: 'session_ready',
+                                sessionId,
+                                mode: 'gemini-live',
+                                model: config.models.live,
+                                dueWords: dueWordsSummary,
+                            });
+                        },
+                        onmessage: (msg) => {
+                            if (isClosing)
+                                return;
+                            if (msg.sessionResumptionUpdate?.resumable && msg.sessionResumptionUpdate.newHandle) {
+                                sessionMemory.setResumptionHandle(sessionId, msg.sessionResumptionUpdate.newHandle);
+                            }
+                            if (msg.goAway) {
+                                safeSend(ws, {
+                                    type: 'go_away',
+                                    timeLeft: msg.goAway.timeLeft || '',
+                                });
+                            }
+                            const content = msg.serverContent;
+                            if (!content)
+                                return;
+                            if (content.interrupted) {
+                                safeSend(ws, { type: 'interrupted' });
+                                tutorBuffer = '';
+                                translationState.tutor = { inFlight: false, pendingText: null, lastEnglish: '', seq: 0 };
+                            }
+                            if (content.interimInputTranscription?.text) {
+                                emitTranscriptChunk(currentTurnId, 'user', content.interimInputTranscription.text, false);
+                            }
+                            if (content.inputTranscription?.text) {
+                                userBuffer = joinChunk(userBuffer, content.inputTranscription.text);
+                                emitTranscriptChunk(currentTurnId, 'user', userBuffer, true);
+                            }
+                            if (content.modelTurn?.parts) {
+                                for (const part of content.modelTurn.parts) {
+                                    if (part.inlineData?.data) {
+                                        safeSend(ws, {
+                                            type: 'audio',
+                                            data: part.inlineData.data,
+                                            mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000',
+                                        });
+                                    }
+                                }
+                            }
+                            if (content.outputTranscription?.text) {
+                                tutorBuffer = joinChunk(tutorBuffer, content.outputTranscription.text);
+                                emitTranscriptChunk(currentTurnId, 'tutor', tutorBuffer, false);
+                            }
+                            if (content.turnComplete) {
+                                void flushTurnToMemory();
+                            }
+                        },
+                        onerror: (err) => {
+                            if (isGeminiRateLimited(err)) {
+                                liveSession = null;
+                                safeSend(ws, {
+                                    type: 'session_ready',
+                                    sessionId,
+                                    mode: 'text-only',
+                                    model: config.models.text,
+                                    dueWords: dueWordsSummary,
+                                    message: 'Live voice is at its request limit. Text chat is available for now.',
+                                });
+                                return;
+                            }
+                            safeSend(ws, {
+                                type: 'error',
+                                code: 'LIVE_API_ERROR',
+                                message: err?.message || 'Gemini Live connection error',
+                            });
+                        },
+                        onclose: () => {
+                            if (!isClosing) {
+                                safeSend(ws, {
+                                    type: 'session_closed',
+                                    sessionId,
+                                });
+                            }
+                        },
+                    },
+                });
+            }
+            catch (error) {
+                if (!isGeminiRateLimited(error))
+                    throw error;
+                safeSend(ws, {
+                    type: 'session_ready',
+                    sessionId,
+                    mode: 'text-only',
+                    model: config.models.text,
+                    dueWords: dueWordsSummary,
+                    message: 'Live voice is at its request limit. Text chat is available for now.',
+                });
+                return;
+            }
+            if (previousTurns.length > 0 && liveSession) {
+                liveSession.sendClientContent({
+                    turns: previousTurns.slice(-6).map((t) => ({
+                        role: t.role === 'user' ? 'user' : 'model',
+                        parts: [{ text: t.text }],
+                    })),
+                    turnComplete: false,
+                });
+            }
+        };
+        ws.on('message', async (raw) => {
+            let msg;
+            try {
+                msg = JSON.parse(raw.toString());
+            }
+            catch {
+                safeSend(ws, { type: 'error', code: 'BAD_JSON', message: 'Invalid JSON frame' });
+                return;
+            }
+            try {
+                switch (msg.type) {
+                    case 'start': {
+                        await connectToGeminiLive(msg);
+                        break;
+                    }
+                    case 'audio': {
+                        lastModality = 'voice';
+                        if (liveSession) {
+                            liveSession.sendRealtimeInput({
+                                audio: { data: msg.data, mimeType: 'audio/pcm;rate=16000' },
+                            });
+                        }
+                        break;
+                    }
+                    case 'audio_end': {
+                        if (liveSession) {
+                            liveSession.sendRealtimeInput({ audioStreamEnd: true });
+                        }
+                        break;
+                    }
+                    case 'video': {
+                        lastModality = 'vision';
+                        if (liveSession) {
+                            liveSession.sendRealtimeInput({
+                                video: { data: msg.data, mimeType: msg.mimeType || 'image/jpeg' },
+                            });
+                        }
+                        break;
+                    }
+                    case 'text': {
+                        lastModality = msg.modality || 'text';
+                        userBuffer = msg.text;
+                        emitTranscriptChunk(currentTurnId, 'user', msg.text, true);
+                        if (liveSession) {
+                            liveSession.sendRealtimeInput({ text: msg.text });
+                        }
+                        else {
+                            safeSend(ws, {
+                                type: 'error',
+                                code: 'LIVE_UNAVAILABLE',
+                                message: isGeminiConfigured()
+                                    ? 'Live session not started yet.'
+                                    : 'GEMINI_API_KEY is missing. Use REST endpoints or set GEMINI_API_KEY in .env for live voice/vision.',
+                            });
+                        }
+                        break;
+                    }
+                    case 'barge_in': {
+                        safeSend(ws, { type: 'interrupted' });
+                        break;
+                    }
+                    case 'stop': {
+                        isClosing = true;
+                        liveSession?.close();
+                        liveSession = null;
+                        break;
+                    }
+                }
+            }
+            catch (err) {
+                safeSend(ws, {
+                    type: 'error',
+                    code: 'RELAY_EXCEPTION',
+                    message: err.message,
+                });
+            }
+        });
+        ws.on('close', () => {
+            isClosing = true;
+            try {
+                liveSession?.close();
+            }
+            catch {
+                // ignore close errors
+            }
+            liveSession = null;
+            if (turnCount > 0) {
+                void store.logSession(userId, lessonId, lastModality, turnCount, totalExtractedCount);
+            }
+        });
+    });
+}
