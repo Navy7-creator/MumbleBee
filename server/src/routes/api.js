@@ -127,6 +127,375 @@ export function createApiRouter(store, sessionMemory) {
             next(e);
         }
     });
+    router.get('/curriculums', async (req, res, next) => {
+        try {
+            const userId = getUserId(req);
+            const profile = await store.getProfile(userId);
+            const language = typeof req.query.lang === 'string' ? req.query.lang : profile.targetLanguage;
+            res.json(await store.listCurriculums(userId, language));
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.post('/curriculums/generate', async (req, res, next) => {
+        try {
+            const body = z.object({
+                interest: z.string().trim().min(2).max(160),
+                targetLanguage: z.string().trim().min(2).max(40).optional(),
+                isBonus: z.boolean().default(false),
+            }).parse(req.body);
+            const userId = getUserId(req);
+            const profile = await store.getProfile(userId);
+            const targetLanguage = body.targetLanguage || profile.targetLanguage;
+            const client = getGeminiClient();
+            if (!client) {
+                res.status(503).json({
+                    error: 'GEMINI_API_KEY_MISSING',
+                    message: 'Configure Gemini on the server to create a personalized curriculum.',
+                });
+                return;
+            }
+            const interaction = await generateWithFallback((model) => client.interactions.create({
+                model,
+                store: false,
+                input: `Create a practical language-learning curriculum for a ${profile.cefrLevel} learner of ${targetLanguage}. Keep every lesson centered on this interest: "${body.interest}". Return 4-6 sequential lessons. For each vocabulary item give target script, standard romanization (empty if not applicable), naturally hyphenated beginner pronunciation guide (empty if not applicable), and English meaning. Make the objectives and conversation milestones observable.`,
+                response_format: {
+                    type: 'text',
+                    mime_type: 'application/json',
+                    schema: {
+                        type: 'object',
+                        properties: {
+                            title: { type: 'string' },
+                            lessons: {
+                                type: 'array',
+                                minItems: 4,
+                                maxItems: 6,
+                                items: {
+                                    type: 'object',
+                                    properties: {
+                                        title: { type: 'string' },
+                                        description: { type: 'string' },
+                                        learningObjectives: { type: 'array', items: { type: 'string' } },
+                                        vocabulary: {
+                                            type: 'array',
+                                            items: {
+                                                type: 'object',
+                                                properties: {
+                                                    word: { type: 'string' },
+                                                    romanization: { type: 'string' },
+                                                    pronunciationGuide: { type: 'string' },
+                                                    meaning: { type: 'string' },
+                                                },
+                                                required: ['word', 'romanization', 'pronunciationGuide', 'meaning'],
+                                            },
+                                        },
+                                        grammarTargets: { type: 'array', items: { type: 'string' } },
+                                        conversationMilestones: { type: 'array', items: { type: 'string' } },
+                                    },
+                                    required: ['title', 'description', 'learningObjectives', 'vocabulary', 'grammarTargets', 'conversationMilestones'],
+                                },
+                            },
+                        },
+                        required: ['title', 'lessons'],
+                    },
+                },
+            }), config.models.text);
+            const generated = z.object({
+                title: z.string().trim().min(1).max(160),
+                lessons: z.array(z.object({
+                    title: z.string().trim().min(1).max(160),
+                    description: z.string().default(''),
+                    learningObjectives: z.array(z.string()).default([]),
+                    vocabulary: z.array(z.object({
+                        word: z.string().trim().min(1),
+                        romanization: z.string().default(''),
+                        pronunciationGuide: z.string().default(''),
+                        meaning: z.string().trim().min(1),
+                    })).default([]),
+                    grammarTargets: z.array(z.string()).default([]),
+                    conversationMilestones: z.array(z.string()).default([]),
+                })).min(4).max(6),
+            }).parse(JSON.parse(interaction.output_text || '{}'));
+            const curriculum = await store.createCurriculum(userId, {
+                targetLanguage,
+                interest: body.interest,
+                title: generated.title,
+                cefrLevel: profile.cefrLevel,
+                topicLocked: true,
+                isBonus: body.isBonus,
+                lessons: generated.lessons,
+            });
+            for (const lesson of curriculum.lessons) {
+                for (const item of lesson.vocabulary || []) {
+                    if (!item.word || !item.meaning)
+                        continue;
+                    await store.upsertVocabulary({
+                        userId,
+                        wordOrPhrase: item.word,
+                        targetLanguage,
+                        romanization: item.romanization || null,
+                        pronunciationGuide: item.pronunciationGuide || '',
+                        nativeTranslation: item.meaning,
+                        englishMeaning: item.meaning,
+                        contextSentence: `${curriculum.title}: ${lesson.title}`,
+                        sourceType: 'curriculum',
+                        status: 'learning',
+                    });
+                }
+            }
+            res.status(201).json(curriculum);
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.post('/curriculums/:id/lessons', async (req, res, next) => {
+        try {
+            const { interest } = z.object({ interest: z.string().trim().min(2).max(160) }).parse(req.body);
+            const userId = getUserId(req);
+            const curriculum = await store.getCurriculum(userId, req.params.id);
+            if (!curriculum) {
+                res.status(404).json({ error: 'Curriculum not found' });
+                return;
+            }
+            if (curriculum.status !== 'active') {
+                res.status(409).json({ error: 'Curriculum is not active and cannot accept a bonus lesson' });
+                return;
+            }
+            const client = getGeminiClient();
+            if (!client) {
+                res.status(503).json({
+                    error: 'GEMINI_API_KEY_MISSING',
+                    message: 'Configure Gemini on the server to add curriculum lessons.',
+                });
+                return;
+            }
+            const interaction = await generateWithFallback((model) => client.interactions.create({
+                model,
+                store: false,
+                input: `Add one concise bonus lesson to this ${curriculum.targetLanguage} curriculum for level ${curriculum.cefrLevel}. Keep it related to the active interest "${curriculum.interest}" and this requested tangent: "${interest}". Return one lesson object using title, description, learningObjectives (strings), vocabulary (objects with word, romanization, pronunciationGuide, meaning), grammarTargets (strings), and conversationMilestones (strings).`,
+                response_format: {
+                    type: 'text',
+                    mime_type: 'application/json',
+                    schema: {
+                        type: 'object',
+                        properties: {
+                            title: { type: 'string' },
+                            description: { type: 'string' },
+                            learningObjectives: { type: 'array', items: { type: 'string' } },
+                            vocabulary: { type: 'array', items: { type: 'object', properties: {
+                                    word: { type: 'string' }, romanization: { type: 'string' },
+                                    pronunciationGuide: { type: 'string' }, meaning: { type: 'string' },
+                                }, required: ['word', 'romanization', 'pronunciationGuide', 'meaning'] } },
+                            grammarTargets: { type: 'array', items: { type: 'string' } },
+                            conversationMilestones: { type: 'array', items: { type: 'string' } },
+                        },
+                        required: ['title', 'description', 'learningObjectives', 'vocabulary', 'grammarTargets', 'conversationMilestones'],
+                    },
+                },
+            }), config.models.text);
+            const lesson = z.object({
+                title: z.string().trim().min(1).max(160),
+                description: z.string().default(''),
+                learningObjectives: z.array(z.string()).default([]),
+                vocabulary: z.array(z.object({
+                    word: z.string().trim().min(1),
+                    romanization: z.string().default(''),
+                    pronunciationGuide: z.string().default(''),
+                    meaning: z.string().trim().min(1),
+                })).default([]),
+                grammarTargets: z.array(z.string()).default([]),
+                conversationMilestones: z.array(z.string()).default([]),
+            }).parse(JSON.parse(interaction.output_text || '{}'));
+            const updated = await store.appendCurriculumLessons(userId, curriculum.id, [lesson]);
+            if (!updated) {
+                res.status(409).json({ error: 'Curriculum is not active and cannot accept a bonus lesson' });
+                return;
+            }
+            for (const item of lesson.vocabulary || []) {
+                if (!item.word || !item.meaning)
+                    continue;
+                await store.upsertVocabulary({
+                    userId,
+                    wordOrPhrase: item.word,
+                    targetLanguage: curriculum.targetLanguage,
+                    romanization: item.romanization || null,
+                    pronunciationGuide: item.pronunciationGuide || '',
+                    nativeTranslation: item.meaning,
+                    englishMeaning: item.meaning,
+                    contextSentence: `${curriculum.title}: ${lesson.title}`,
+                    sourceType: 'curriculum',
+                    status: 'learning',
+                });
+            }
+            res.status(201).json(updated);
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.patch('/curriculums/:id/lessons/:lessonId', async (req, res, next) => {
+        try {
+            const patch = z.object({
+                status: z.enum(['upcoming', 'ongoing', 'completed', 'skipped']),
+                completionScore: z.number().int().min(0).max(100).optional(),
+            }).parse(req.body);
+            const updated = await store.updateCurriculumLesson(getUserId(req), req.params.id, req.params.lessonId, patch);
+            if (!updated) {
+                res.status(404).json({ error: 'Curriculum lesson not found' });
+                return;
+            }
+            res.json(updated);
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.get('/grammar-progress', async (req, res, next) => {
+        try {
+            const userId = getUserId(req);
+            const profile = await store.getProfile(userId);
+            const language = typeof req.query.lang === 'string' ? req.query.lang : profile.targetLanguage;
+            res.json(await store.listGrammarProgress(userId, language));
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.post('/grammar-progress/practice', async (req, res, next) => {
+        try {
+            const body = z.object({
+                targetLanguage: z.string().optional(),
+                grammarPattern: z.string().trim().min(1).max(240),
+                correct: z.boolean(),
+                userUtterance: z.string().max(1200).optional(),
+                recastCorrection: z.string().max(1200).optional(),
+                grammarNote: z.string().max(1200).optional(),
+            }).parse(req.body);
+            const profile = await store.getProfile(getUserId(req));
+            const progress = await store.recordGrammarProgress({
+                ...body,
+                userId: getUserId(req),
+                targetLanguage: body.targetLanguage || profile.targetLanguage,
+            });
+            res.json(progress);
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.get('/workbooks', async (req, res, next) => {
+        try {
+            res.json(await store.listWorkbooks(getUserId(req)));
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.post('/workbooks/generate', async (req, res, next) => {
+        try {
+            const body = z.object({ curriculumId: z.string().uuid().optional() }).parse(req.body || {});
+            const userId = getUserId(req);
+            const profile = await store.getProfile(userId);
+            const curriculum = body.curriculumId
+                ? await store.getCurriculum(userId, body.curriculumId)
+                : await store.getActiveCurriculum(userId, profile.targetLanguage);
+            if (body.curriculumId && !curriculum) {
+                res.status(404).json({ error: 'Curriculum not found' });
+                return;
+            }
+            const client = getGeminiClient();
+            if (!client) {
+                res.status(503).json({
+                    error: 'GEMINI_API_KEY_MISSING',
+                    message: 'Configure Gemini on the server to generate a personalized workbook.',
+                });
+                return;
+            }
+            const [vocabulary, errors, grammarProgress] = await Promise.all([
+                store.listVocabulary(userId, { targetLanguage: profile.targetLanguage }),
+                store.listErrorEvents(userId, profile.targetLanguage),
+                store.listGrammarProgress(userId, profile.targetLanguage),
+            ]);
+            const curriculumContext = curriculum
+                ? JSON.stringify({ title: curriculum.title, interest: curriculum.interest, lessons: curriculum.lessons })
+                : 'No active curriculum; personalize for the learner profile.';
+            const interaction = await generateWithFallback((model) => client.interactions.create({
+                model,
+                store: false,
+                input: `Create a printable illustrated-style study workbook in ${profile.targetLanguage} for a ${profile.cefrLevel} learner. Use short scenario cards with a simple visual/icon idea, personalized grammar clinics from these actual errors, exercises with answer keys, and a spaced revision list. Avoid copyrighted lyrics or dialogue. Return JSON with vocabulary (word, romanization, pronunciationGuide, meaning), scenarios (title, illustration, dialogue array of {speaker, target, translation}), grammarClinics (pattern, explanation, example, learnerCorrection), exercises (prompt, answer), revisionWords (word, meaning, status). Context: profile=${JSON.stringify({ interests: profile.interests, goals: profile.goals })}; curriculum=${curriculumContext}; vocabulary=${JSON.stringify(vocabulary.slice(0, 40))}; errors=${JSON.stringify(errors.slice(0, 20))}; grammarProgress=${JSON.stringify(grammarProgress.slice(0, 20))}.`,
+                response_format: {
+                    type: 'text',
+                    mime_type: 'application/json',
+                    schema: {
+                        type: 'object',
+                        properties: {
+                            vocabulary: { type: 'array', items: { type: 'object', properties: {
+                                    word: { type: 'string' }, romanization: { type: 'string' },
+                                    pronunciationGuide: { type: 'string' }, meaning: { type: 'string' },
+                                }, required: ['word', 'romanization', 'pronunciationGuide', 'meaning'] } },
+                            scenarios: { type: 'array', items: { type: 'object', properties: {
+                                    title: { type: 'string' }, illustration: { type: 'string' },
+                                    dialogue: { type: 'array', items: { type: 'object', properties: {
+                                            speaker: { type: 'string' }, target: { type: 'string' }, translation: { type: 'string' },
+                                        }, required: ['speaker', 'target', 'translation'] } },
+                                }, required: ['title', 'illustration', 'dialogue'] } },
+                            grammarClinics: { type: 'array', items: { type: 'object', properties: {
+                                    pattern: { type: 'string' }, explanation: { type: 'string' },
+                                    example: { type: 'string' }, learnerCorrection: { type: 'string' },
+                                }, required: ['pattern', 'explanation', 'example', 'learnerCorrection'] } },
+                            exercises: { type: 'array', items: { type: 'object', properties: {
+                                    prompt: { type: 'string' }, answer: { type: 'string' },
+                                }, required: ['prompt', 'answer'] } },
+                            revisionWords: { type: 'array', items: { type: 'object', properties: {
+                                    word: { type: 'string' }, meaning: { type: 'string' }, status: { type: 'string' },
+                                }, required: ['word', 'meaning', 'status'] } },
+                        },
+                        required: ['vocabulary', 'scenarios', 'grammarClinics', 'exercises', 'revisionWords'],
+                    },
+                },
+            }), config.models.text);
+            const workbookContent = z.object({
+                vocabulary: z.array(z.object({
+                    word: z.string(),
+                    romanization: z.string(),
+                    pronunciationGuide: z.string(),
+                    meaning: z.string(),
+                })),
+                scenarios: z.array(z.object({
+                    title: z.string(),
+                    illustration: z.string(),
+                    dialogue: z.array(z.object({
+                        speaker: z.string(),
+                        target: z.string(),
+                        translation: z.string(),
+                    })),
+                })),
+                grammarClinics: z.array(z.object({
+                    pattern: z.string(),
+                    explanation: z.string(),
+                    example: z.string(),
+                    learnerCorrection: z.string(),
+                })),
+                exercises: z.array(z.object({ prompt: z.string(), answer: z.string() })),
+                revisionWords: z.array(z.object({
+                    word: z.string(),
+                    meaning: z.string(),
+                    status: z.string(),
+                })),
+            }).parse(JSON.parse(interaction.output_text || '{}'));
+            const workbook = await store.createWorkbook(userId, {
+                curriculumId: curriculum?.id || null,
+                title: `${curriculum?.title || profile.targetLanguage} Study Workbook`,
+                workbookContent,
+            });
+            res.status(201).json(workbook);
+        }
+        catch (e) {
+            next(e);
+        }
+    });
     router.get('/vocabulary', async (req, res, next) => {
         try {
             const userId = getUserId(req);
@@ -611,30 +980,61 @@ Break the target phrase into syllable/word segments, rate overall accuracy 0-100
             }
             const profile = await getProfileWithTutorPreferences(store, userId);
             const langCfg = getLanguageConfig(profile.targetLanguage);
-            const [dueVocabulary, activeLesson] = await Promise.all([
+            const [dueVocabulary, activeLesson, knownVocabulary, grammarProgress, activeCurriculum] = await Promise.all([
                 store.getDueVocabularyForReinforcement(userId, 3, profile.targetLanguage),
                 body.lessonId ? store.getLesson(body.lessonId) : Promise.resolve(null),
+                store.listVocabulary(userId, { status: 'known', targetLanguage: profile.targetLanguage }),
+                store.listGrammarProgress(userId, profile.targetLanguage),
+                store.getActiveCurriculum(userId, profile.targetLanguage),
             ]);
             const systemInstruction = buildTutorSystemInstruction({
                 profile,
                 dueVocabulary,
+                knownVocabulary,
+                grammarProgress,
+                activeCurriculum,
                 activeLesson,
                 screenContext: body.screenContext,
             });
-            const history = await sessionMemory.getTurnsAsync(body.sessionId);
+            const history = await sessionMemory.getTurnsAsync(body.sessionId, userId);
             const transcriptContext = history
                 .slice(-10)
                 .map((t) => `${t.role === 'user' ? 'Learner' : langCfg.tutorName}: ${t.text}`)
                 .join('\n');
+            const activeCurriculumLesson = activeCurriculum?.lessons?.find((lesson) => lesson.status === 'ongoing');
             const interaction = await generateWithFallback((model) => client.interactions.create({
                 model,
                 system_instruction: systemInstruction,
                 store: false,
-                input: transcriptContext
-                    ? `Recent conversation:\n${transcriptContext}\n\nLearner: ${body.message}`
-                    : body.message,
+                input: `${transcriptContext ? `Recent conversation:\n${transcriptContext}\n\n` : ''}Learner: ${body.message}\n\nReturn the natural Tutor reply and structured lesson-progress judgment. Mark lessonComplete true only if the learner's demonstrated language use meets the current lesson objectives; don't count the Tutor's own explanations or claims as learner practice. If no active curriculum lesson exists, set lessonComplete false.`,
+                response_format: {
+                    type: 'text',
+                    mime_type: 'application/json',
+                    schema: {
+                        type: 'object',
+                        properties: {
+                            reply: { type: 'string' },
+                            lessonComplete: { type: 'boolean' },
+                            completionScore: { type: 'integer', minimum: 0, maximum: 100 },
+                        },
+                        required: ['reply', 'lessonComplete', 'completionScore'],
+                    },
+                },
             }), config.models.text);
-            const reply = interaction.output_text || '';
+            const tutorOutput = z.object({
+                reply: z.string().min(1),
+                lessonComplete: z.boolean(),
+                completionScore: z.number().int().min(0).max(100),
+            }).parse(JSON.parse(interaction.output_text || '{}'));
+            const reply = tutorOutput.reply;
+            let completedCurriculumLesson = false;
+            if (activeCurriculum && activeCurriculumLesson && tutorOutput.lessonComplete && tutorOutput.completionScore >= 70) {
+                await store.updateCurriculumLesson(userId, activeCurriculum.id, activeCurriculumLesson.id, {
+                    status: 'completed',
+                    completionScore: tutorOutput.completionScore,
+                });
+                completedCurriculumLesson = true;
+            }
             const now = new Date().toISOString();
             sessionMemory.appendTurn(body.sessionId, userId, {
                 role: 'user',
@@ -664,6 +1064,7 @@ Break the target phrase into syllable/word segments, rate overall accuracy 0-100
                 targetText: reply,
                 englishTranslation,
                 dueWordsInjected: dueVocabulary.map((v) => v.wordOrPhrase),
+                completedCurriculumLesson,
             });
         }
         catch (e) {

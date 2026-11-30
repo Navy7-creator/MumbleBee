@@ -92,6 +92,25 @@ describe('MumbleBee REST API Integration (In-Process)', () => {
         expect(analytics.json.totalWords).toBeGreaterThan(0);
         expect(analytics.json.sidekickWords).toBeGreaterThan(0);
     });
+    it('exposes persisted grammar practice and curriculum state', async () => {
+        const curriculumList = await invokeApp(app, 'GET', '/api/curriculums?lang=Korean');
+        expect(curriculumList.status).toBe(200);
+        expect(Array.isArray(curriculumList.json)).toBe(true);
+
+        const practice = await invokeApp(app, 'POST', '/api/grammar-progress/practice', {
+            targetLanguage: 'Japanese',
+            grammarPattern: 'です/ます',
+            correct: false,
+            userUtterance: 'sample utterance',
+        });
+        expect(practice.status).toBe(200);
+        expect(practice.json.masteryScore).toBeLessThan(0.5);
+
+        const progress = await invokeApp(app, 'GET', '/api/grammar-progress?lang=Japanese');
+        expect(progress.status).toBe(200);
+        expect(progress.json).toHaveLength(1);
+        expect(progress.json[0].grammarPattern).toBe('です/ます');
+    });
     it('evaluates placement test and updates CEFR level', async () => {
         const placement = await invokeApp(app, 'GET', '/api/placement');
         expect(placement.status).toBe(200);

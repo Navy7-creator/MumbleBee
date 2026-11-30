@@ -38,6 +38,29 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ score }),
     }),
+    getCurriculums: (language) => request(`/api/curriculums?lang=${encodeURIComponent(language)}`),
+    generateCurriculum: (interest, isBonus = false) => request('/api/curriculums/generate', {
+        method: 'POST',
+        body: JSON.stringify({ interest, isBonus }),
+    }),
+    appendCurriculumLesson: (curriculumId, interest) => request(`/api/curriculums/${encodeURIComponent(curriculumId)}/lessons`, {
+        method: 'POST',
+        body: JSON.stringify({ interest }),
+    }),
+    updateCurriculumLesson: (curriculumId, lessonId, patch) => request(`/api/curriculums/${encodeURIComponent(curriculumId)}/lessons/${encodeURIComponent(lessonId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+    }),
+    getGrammarProgress: (language) => request(`/api/grammar-progress?lang=${encodeURIComponent(language)}`),
+    recordGrammarPractice: (payload) => request('/api/grammar-progress/practice', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    }),
+    getWorkbooks: () => request('/api/workbooks'),
+    generateWorkbook: (curriculumId) => request('/api/workbooks/generate', {
+        method: 'POST',
+        body: JSON.stringify(curriculumId ? { curriculumId } : {}),
+    }),
     getVocabulary: async (opts) => {
         const params = new URLSearchParams();
         if (opts?.dueOnly)
@@ -46,10 +69,12 @@ export const api = {
             params.set('sourceType', opts.sourceType);
         if (opts?.status)
             params.set('status', opts.status);
+        if (opts?.lang)
+            params.set('lang', opts.lang);
         const qs = params.toString() ? `?${params.toString()}` : '';
         try {
             const items = await request(`/api/vocabulary${qs}`);
-            if (!opts?.dueOnly && !opts?.sourceType && !opts?.status) {
+            if (!opts?.dueOnly && !opts?.sourceType && !opts?.status && !opts?.lang) {
                 void cacheVocabularyOffline(items);
             }
             return items;
@@ -63,6 +88,8 @@ export const api = {
                 if (opts?.sourceType && v.sourceType !== opts.sourceType)
                     return false;
                 if (opts?.status && (v.status || 'learning') !== opts.status)
+                    return false;
+                if (opts?.lang && v.targetLanguage !== opts.lang)
                     return false;
                 return true;
             });

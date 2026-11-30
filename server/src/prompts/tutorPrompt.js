@@ -11,7 +11,15 @@ export const BANNED_BOT_PHRASES = [
     "As an AI language tutor",
 ];
 export function buildTutorSystemInstruction(ctx) {
-    const { profile, dueVocabulary, activeLesson, screenContext } = ctx;
+    const {
+        profile,
+        dueVocabulary = [],
+        knownVocabulary = [],
+        grammarProgress = [],
+        activeCurriculum,
+        activeLesson,
+        screenContext,
+    } = ctx;
     const langCfg = getLanguageConfig(profile.targetLanguage);
     const dueWordsBlock = dueVocabulary.length > 0
         ? dueVocabulary
@@ -34,6 +42,22 @@ export function buildTutorSystemInstruction(ctx) {
         })
             .join('\n')
         : '- None logged yet.';
+    const knownWordsBlock = knownVocabulary.length > 0
+        ? knownVocabulary
+            .slice(0, 40)
+            .map((word) => `- "${word.wordOrPhrase}" (${word.englishMeaning || word.nativeTranslation})`)
+            .join('\n')
+        : '- No known words recorded yet.';
+    const grammarProgressBlock = grammarProgress.length > 0
+        ? grammarProgress
+            .slice(0, 20)
+            .map((item) => `- ${item.grammarPattern}: mastery ${(item.masteryScore * 100).toFixed(0)}%, observed ${item.occurrences} time(s).${item.recastCorrection ? ` Recast: "${item.recastCorrection}".` : ''}`)
+            .join('\n')
+        : '- No tracked grammar practice yet.';
+    const activeCurriculumLesson = activeCurriculum?.lessons?.find((lesson) => lesson.status === 'ongoing');
+    const curriculumBlock = activeCurriculum
+        ? `Active curriculum: "${activeCurriculum.title}" about "${activeCurriculum.interest}" (${activeCurriculum.cefrLevel}).${activeCurriculum.topicLocked ? ' TOPIC LOCK: Stay on this interest unless the learner explicitly asks to switch.' : ''}${activeCurriculumLesson ? ` Current lesson: "${activeCurriculumLesson.title}". Objectives: ${(activeCurriculumLesson.learningObjectives || []).join('; ')}. Grammar: ${(activeCurriculumLesson.grammarTargets || []).join('; ')}.` : ''}`
+        : 'No active interest curriculum; follow the learner conversation and saved goals.';
     const lessonBlock = activeLesson
         ? `Currently viewing Lesson "${activeLesson.title}" (${activeLesson.cefrLevel}, theme: ${activeLesson.theme}). If relevant, reference its phrases naturally without quizzing robotically.`
         : `Currently on screen: ${screenContext || 'Home / Free Conversation'}.`;
@@ -66,10 +90,19 @@ export function buildTutorSystemInstruction(ctx) {
 - Memory from past chats: ${profile.summaryText || 'No durable conversation notes yet.'}
 - Treat the saved level as an initial hint, not a curriculum gate. Adjust sentence length, vocabulary, and nuance from how the learner responds; invite more complexity naturally when they are ready.
 - ${lessonBlock}
+- ${curriculumBlock}
 
 ## Organic Vocabulary Reinforcement (Tier 2 Due Words)
 Weave 1–3 of these due words naturally into the conversation without announcing "it's review time":
 ${dueWordsBlock}
+
+## Known Vocabulary (Do Not Re-Teach)
+Do not present these as new words or repeatedly define them. Reuse them naturally in new examples:
+${knownWordsBlock}
+
+## Grammar Mastery Tracking
+Use these mastery signals to calibrate practice; favor low-mastery patterns and avoid lecturing about mastered patterns:
+${grammarProgressBlock}
 
 ## Known Weak Spots & Error Thresholds
 ${weakSpotsBlock}

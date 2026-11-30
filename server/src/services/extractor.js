@@ -38,6 +38,11 @@ const ExtractionSchema = z.object({
         cefrAdjustmentHint: z.enum(['A1', 'A2', 'B1', 'B2', 'C1', 'C2']).nullable().optional(),
     })
         .default({}),
+    lessonProgress: z.object({
+        lessonId: z.string().nullable(),
+        verified: z.boolean(),
+        score: z.number().int().min(0).max(100),
+    }).default({ lessonId: null, verified: false, score: 0 }),
 });
 const EXTRACTION_JSON_SCHEMA = {
     type: 'object',
@@ -86,8 +91,17 @@ const EXTRACTION_JSON_SCHEMA = {
                 cefrAdjustmentHint: { type: ['string', 'null'], enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', null] },
             },
         },
+        lessonProgress: {
+            type: 'object',
+            properties: {
+                lessonId: { type: ['string', 'null'] },
+                verified: { type: 'boolean' },
+                score: { type: 'integer', minimum: 0, maximum: 100 },
+            },
+            required: ['lessonId', 'verified', 'score'],
+        },
     },
-    required: ['newVocabulary', 'mistakes', 'profileInsights'],
+    required: ['newVocabulary', 'mistakes', 'profileInsights', 'lessonProgress'],
 };
 export async function runExtractionWithGemini(input) {
     const client = getGeminiClient();
@@ -98,6 +112,7 @@ Learner target language: ${input.profile.targetLanguage} (native: ${input.profil
 Turn modality: ${input.modality}.
 Correction preference: ${input.profile.correctionPreference || 'balanced'} (gentle means only important errors; balanced includes meaningful grammar or unnatural phrasing; detailed includes useful sentence-level points).
 Pronunciation output rules for ${input.profile.targetLanguage}: ${getPronunciationRules(input.profile.targetLanguage)}
+${input.activeCurriculumLesson ? `Current curriculum lesson to evaluate: id=${input.activeCurriculumLesson.id}, title="${input.activeCurriculumLesson.title}", objectives=${JSON.stringify(input.activeCurriculumLesson.learningObjectives || [])}, grammar=${JSON.stringify(input.activeCurriculumLesson.grammarTargets || [])}, milestones=${JSON.stringify(input.activeCurriculumLesson.conversationMilestones || [])}.` : 'No active curriculum lesson.'}
 
 USER SAID:
 ${input.userTranscript}
@@ -109,6 +124,7 @@ Rules:
 - Extract 0–3 high-value target-language words/phrases that the user asked about ("How do you say...", "What's this called?"), learned from the tutor's reply, or struggled with.
 - Set sourceType to "vision_lookup" if modality is "vision", "voice_lookup" if the user explicitly asked how to say something, "pronunciation_mistake" if correcting pronunciation, otherwise "conversation_new".
 - Extract any clear grammar/vocab mistake into "mistakes" with a reusable snake_case errorPattern key.
+- Set lessonProgress.verified true only when the learner's own target-language output in this turn demonstrates the listed current lesson objectives; otherwise use false, score 0, and a null lessonId. Never count the tutor's explanation as learner practice. When verified, return the exact current lesson id.
 - In profileInsights.memoryNote, capture one short durable conversation detail or follow-up worth remembering; leave it empty for small talk with no lasting value.
 - Return valid JSON matching the schema.`;
     const interaction = await generateWithFallback((model) => client.interactions.create({
@@ -188,6 +204,18 @@ export async function processTurnMemoryAsync(store, input) {
         });
         recordedErrorsCount += 1;
     }
+    let completedCurriculumLesson = false;
+    if (input.activeCurriculum &&
+        input.activeCurriculumLesson &&
+        extraction.lessonProgress.verified &&
+        extraction.lessonProgress.lessonId === input.activeCurriculumLesson.id &&
+        extraction.lessonProgress.score >= 70) {
+        await store.updateCurriculumLesson(input.userId, input.activeCurriculum.id, input.activeCurriculumLesson.id, {
+            status: 'completed',
+            completionScore: extraction.lessonProgress.score,
+        });
+        completedCurriculumLesson = true;
+    }
     if (extraction.profileInsights.detectedInterests &&
         extraction.profileInsights.detectedInterests.length > 0) {
         const mergedInterests = Array.from(new Set([...input.profile.interests, ...extraction.profileInsights.detectedInterests])).slice(0, 8);
@@ -204,6 +232,7 @@ export async function processTurnMemoryAsync(store, input) {
     return {
         savedVocabulary,
         recordedErrorsCount,
+        completedCurriculumLesson,
         corrections: extraction.mistakes.map((mistake) => ({
             userUtterance: mistake.userUtterance,
             recastCorrection: mistake.recastCorrection,

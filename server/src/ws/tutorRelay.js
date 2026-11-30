@@ -174,7 +174,10 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
             // Asynchronous Tier 2 background extraction worker (non-blocking)
             void (async () => {
                 try {
-                    const profile = await getProfileWithTutorPreferences(store, userId);
+                    const [profile, activeCurriculum] = await Promise.all([
+                        getProfileWithTutorPreferences(store, userId),
+                        store.getActiveCurriculum(userId, activeTargetLanguage),
+                    ]);
                     const summary = await processTurnMemoryAsync(store, {
                         userId,
                         sessionId,
@@ -182,14 +185,17 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
                         tutorTranscript: tutorText,
                         modality: lastModality,
                         profile,
+                        activeCurriculum,
+                        activeCurriculumLesson: activeCurriculum?.lessons?.find((lesson) => lesson.status === 'ongoing'),
                     });
-                    if (summary.savedVocabulary.length > 0 || summary.recordedErrorsCount > 0) {
+                    if (summary.savedVocabulary.length > 0 || summary.recordedErrorsCount > 0 || summary.completedCurriculumLesson) {
                         totalExtractedCount += summary.savedVocabulary.length;
                         safeSend(ws, {
                             type: 'memory_extracted',
                             savedVocabulary: summary.savedVocabulary,
                             recordedErrorsCount: summary.recordedErrorsCount,
                             corrections: summary.corrections,
+                            completedCurriculumLesson: summary.completedCurriculumLesson,
                         });
                     }
                 }
@@ -208,9 +214,12 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
             activeTargetLanguage = profile.targetLanguage || 'Korean';
             activeNativeLanguage = profile.nativeLanguage || 'English';
             const langCfg = getLanguageConfig(profile.targetLanguage);
-            const [dueVocab, activeLesson] = await Promise.all([
+            const [dueVocab, activeLesson, knownVocabulary, grammarProgress, activeCurriculum] = await Promise.all([
                 store.getDueVocabularyForReinforcement(userId, 3, profile.targetLanguage),
                 lessonId ? store.getLesson(lessonId) : Promise.resolve(null),
+                store.listVocabulary(userId, { status: 'known', targetLanguage: profile.targetLanguage }),
+                store.listGrammarProgress(userId, profile.targetLanguage),
+                store.getActiveCurriculum(userId, profile.targetLanguage),
             ]);
             const dueWordsSummary = dueVocab.map((v) => ({
                 id: v.id,
@@ -235,12 +244,15 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
             const systemInstruction = buildTutorSystemInstruction({
                 profile,
                 dueVocabulary: dueVocab,
+                knownVocabulary,
+                grammarProgress,
+                activeCurriculum,
                 activeLesson,
                 screenContext: startMsg.screenContext,
             });
             const [previousTurns, resumeHandle] = await Promise.all([
-                sessionMemory.getTurnsAsync(sessionId),
-                sessionMemory.getResumptionHandleAsync(sessionId),
+                sessionMemory.getTurnsAsync(sessionId, userId),
+                sessionMemory.getResumptionHandleAsync(sessionId, userId),
             ]);
             try {
                 liveSession = await ai.live.connect({
@@ -272,7 +284,7 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
                             if (isClosing)
                                 return;
                             if (msg.sessionResumptionUpdate?.resumable && msg.sessionResumptionUpdate.newHandle) {
-                                sessionMemory.setResumptionHandle(sessionId, msg.sessionResumptionUpdate.newHandle);
+                                sessionMemory.setResumptionHandle(sessionId, userId, msg.sessionResumptionUpdate.newHandle);
                             }
                             if (msg.goAway) {
                                 safeSend(ws, {
@@ -323,7 +335,7 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
                                     mode: 'text-only',
                                     model: config.models.text,
                                     dueWords: dueWordsSummary,
-                                    message: 'Live voice is at its request limit. Text chat is available for now.',
+                                    message: 'Voice has had a full day. Your learning progress is safe—keep going here in text, and come back for voice later.',
                                 });
                                 return;
                             }
@@ -353,7 +365,7 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
                     mode: 'text-only',
                     model: config.models.text,
                     dueWords: dueWordsSummary,
-                    message: 'Live voice is at its request limit. Text chat is available for now.',
+                    message: 'Voice has had a full day. Your learning progress is safe—keep going here in text, and come back for voice later.',
                 });
                 return;
             }

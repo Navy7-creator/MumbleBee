@@ -24,10 +24,64 @@ describe('Three-Tier Tutor Memory & Prompt Builder', () => {
                 modality: 'voice',
             });
         }
-        const turns = mem.getTurns('sess-1');
+        const turns = mem.getTurns('sess-1', SEED_USER_ID);
         expect(turns).toHaveLength(15);
         expect(turns[0].text).toBe('Turn 6');
         expect(turns[14].text).toBe('Turn 20');
+    });
+    it('isolates same-named sessions by user', async () => {
+        const mem = new SessionMemoryService(20, 30);
+        mem.appendTurn('shared-session', 'user-one', {
+            role: 'user',
+            text: 'private turn',
+            timestamp: new Date().toISOString(),
+            modality: 'text',
+        });
+        expect(await mem.getTurnsAsync('shared-session', 'user-one')).toHaveLength(1);
+        expect(await mem.getTurnsAsync('shared-session', 'user-two')).toHaveLength(0);
+    });
+    it('persists curriculum progress, grammar mastery, and user-owned workbooks', async () => {
+        const dbPath = path.join(os.tmpdir(), `parlo-learning-state-${Date.now()}.json`);
+        tempFiles.push(dbPath);
+        const store = new LocalFileStore(dbPath);
+        await store.init();
+        const curriculum = await store.createCurriculum(SEED_USER_ID, {
+            targetLanguage: 'Korean',
+            interest: 'music',
+            title: 'Korean through music',
+            cefrLevel: 'A1',
+            topicLocked: true,
+            lessons: [
+                { title: 'Song themes', learningObjectives: ['Describe a theme'] },
+                { title: 'Talk about a performance' },
+            ],
+        });
+        expect(curriculum.lessons.map((lesson) => lesson.status)).toEqual(['ongoing', 'upcoming']);
+        const progressed = await store.updateCurriculumLesson(SEED_USER_ID, curriculum.id, curriculum.lessons[0].id, {
+            status: 'completed',
+            completionScore: 90,
+        });
+        expect(progressed.lessons.map((lesson) => lesson.status)).toEqual(['completed', 'ongoing']);
+        const grammar = await store.recordGrammarProgress({
+            userId: SEED_USER_ID,
+            targetLanguage: 'Korean',
+            grammarPattern: 'topic particles',
+            correct: false,
+            userUtterance: 'sample',
+        });
+        expect(grammar.masteryScore).toBeLessThan(0.5);
+        const workbook = await store.createWorkbook(SEED_USER_ID, {
+            curriculumId: curriculum.id,
+            title: 'Review',
+            workbookContent: { exercises: [] },
+        });
+        expect(await store.getWorkbook(SEED_USER_ID, workbook.id)).toEqual(workbook);
+        expect(await store.getWorkbook('another-user', workbook.id)).toBeNull();
+        const restored = new LocalFileStore(dbPath);
+        await restored.init();
+        expect((await restored.getCurriculum(SEED_USER_ID, curriculum.id)).lessons).toHaveLength(2);
+        expect(await restored.listGrammarProgress(SEED_USER_ID, 'Korean')).toHaveLength(1);
+        expect(await restored.listWorkbooks(SEED_USER_ID)).toHaveLength(1);
     });
     it('promotes 3+ repeated mistakes in Tier 2/3 to explicit explanation threshold', async () => {
         const dbPath = path.join(os.tmpdir(), `parlo-test-${Date.now()}.json`);

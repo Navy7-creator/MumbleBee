@@ -6,6 +6,7 @@ import { MemoryAnalyticsView } from '@/components/MemoryAnalyticsView';
 import { SrsReviewView } from '@/components/SrsReviewView';
 import { ConversationHistory } from '@/components/ConversationHistory';
 import { OnboardingFlow } from '@/components/OnboardingFlow';
+import { TutorWorkspace } from '@/components/TutorWorkspace';
 import { useTutor } from '@/components/TutorProvider';
 import { api } from '@/lib/api';
 import { getClientLanguageMeta } from '@/lib/languages';
@@ -34,7 +35,6 @@ const BASICS_SKILLS = ['Pronunciation', 'Reading', 'Writing', 'Grammar', 'Vocabu
 export default function HomePage() {
   const {
     setIsOpen,
-    setActiveTab,
     isTutorSpeaking,
     memoryVersion,
     setTargetLanguage,
@@ -43,7 +43,6 @@ export default function HomePage() {
     setTutorName,
     setTutorPersonality,
     setCorrectionPreference,
-    sendTextPrompt,
     openShadowCoach,
     playbackRate,
     setPlaybackRate,
@@ -58,6 +57,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [setupOpen, setSetupOpen] = useState(false);
+  const [isTutorRoute, setIsTutorRoute] = useState(() => window.location.pathname === '/tutor');
   const langMeta = getClientLanguageMeta(profile?.targetLanguage || 'Korean');
 
   const refreshProfile = useCallback(async () => {
@@ -91,6 +91,12 @@ export default function HomePage() {
   }, [requestedTab, setRequestedTab]);
 
   useEffect(() => {
+    const handleLocationChange = () => setIsTutorRoute(window.location.pathname === '/tutor');
+    window.addEventListener('popstate', handleLocationChange);
+    return () => window.removeEventListener('popstate', handleLocationChange);
+  }, []);
+
+  useEffect(() => {
     if (typeof window === 'undefined') return;
     setIsOnline(navigator.onLine);
     const onOnline = () => {
@@ -118,20 +124,17 @@ export default function HomePage() {
     setTutorPersonality(updatedProfile.tutorPersonality);
     setCorrectionPreference(updatedProfile.correctionPreference || 'balanced');
     setPlaybackRate(updatedProfile.speakingPace);
-    setWorkspaceTab('chat');
     bumpMemoryVersion();
-    setActiveTab('voice');
-    setIsOpen(true);
+    window.location.assign('/tutor');
   };
 
   const handleTabSelect = (tabId) => {
-    setWorkspaceTab(tabId);
     if (tabId === 'chat') {
-      setActiveTab('voice');
-      setIsOpen(true);
-    } else {
-      setIsOpen(false);
+      window.location.assign('/tutor');
+      return;
     }
+    setWorkspaceTab(tabId);
+    setIsOpen(false);
   };
 
   const restartSetup = async () => {
@@ -140,10 +143,8 @@ export default function HomePage() {
   };
 
   const startConversation = (prompt) => {
-    setWorkspaceTab('chat');
-    setActiveTab('voice');
-    setIsOpen(true);
-    void sendTextPrompt(prompt);
+    sessionStorage.setItem('mumblebee.tutor.initialPrompt', prompt);
+    window.location.assign('/tutor');
   };
 
   if (loading) {
@@ -175,6 +176,25 @@ export default function HomePage() {
       <OnboardingFlow
         profile={profile}
         onComplete={handleOnboardingComplete}
+      />
+    );
+  }
+
+  if (isTutorRoute) {
+    return (
+      <TutorWorkspace
+        profile={profile}
+        onProfileChange={(updatedProfile) => {
+          setProfile(updatedProfile);
+          setTargetLanguage(updatedProfile.targetLanguage);
+          setNativeLanguage(updatedProfile.nativeLanguage || 'English');
+          setFocusTrack(updatedProfile.focusTrack || '');
+          setTutorName(updatedProfile.tutorName || '');
+          setTutorPersonality(updatedProfile.tutorPersonality || 'warm_encouraging');
+          setCorrectionPreference(updatedProfile.correctionPreference || 'balanced');
+          setPlaybackRate(updatedProfile.speakingPace || 1);
+          bumpMemoryVersion();
+        }}
       />
     );
   }
@@ -215,8 +235,9 @@ export default function HomePage() {
             </span>
             <button type="button" onClick={() => void restartSetup()} className="inline-flex items-center gap-1 rounded-full px-3 py-2 font-semibold text-stone-600 hover:bg-white hover:text-stone-900" title="Update language and Tutor preferences">
               <Settings2 className="h-3.5 w-3.5" />
-              Setup
+              Settings
             </button>
+            <a href="/tutor" className="rounded-full bg-amber-400 px-3 py-2 font-bold text-amber-950 hover:bg-amber-300">Tutor</a>
           </div>
         </div>
       </header>
@@ -249,10 +270,7 @@ export default function HomePage() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveTab('voice');
-                      setIsOpen(true);
-                    }}
+                    onClick={() => handleTabSelect('chat')}
                     className="mt-5 inline-flex items-center gap-2 rounded-full bg-amber-400 px-5 py-3 text-sm font-bold text-amber-950 shadow-sm transition hover:bg-amber-300"
                   >
                     <MessageCircle className="h-4 w-4" />

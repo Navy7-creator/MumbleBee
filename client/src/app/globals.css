@@ -40,3 +40,22 @@ body {
 .animate-pulse-ring {
   animation: pulseRing 1.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
 }
+
+@media print {
+  body {
+    background: #fff;
+  }
+
+  .study-workbook {
+    max-width: none;
+    border: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .study-workbook section,
+  .study-workbook tr,
+  .study-workbook li {
+    break-inside: avoid;
+  }
+}

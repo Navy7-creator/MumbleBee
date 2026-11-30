@@ -21,6 +21,69 @@ function statusForRating(rating) {
         return 'difficult';
     return 'learning';
 }
+function createCurriculumLesson(input, sequenceNumber, status = 'upcoming') {
+    const now = new Date().toISOString();
+    return {
+        id: uuidv4(),
+        sequenceNumber,
+        title: input.title,
+        description: input.description || '',
+        learningObjectives: input.learningObjectives || [],
+        vocabulary: input.vocabulary || [],
+        grammarTargets: input.grammarTargets || [],
+        conversationMilestones: input.conversationMilestones || [],
+        status,
+        completionScore: 0,
+        startedAt: status === 'ongoing' ? now : null,
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+    };
+}
+function mapCurriculumLessonRow(row) {
+    return {
+        id: String(row.id),
+        sequenceNumber: Number(row.sequence_number),
+        title: row.title,
+        description: row.description,
+        learningObjectives: row.learning_objectives || [],
+        vocabulary: row.vocabulary || [],
+        grammarTargets: row.grammar_targets || [],
+        conversationMilestones: row.conversation_milestones || [],
+        status: row.status,
+        completionScore: Number(row.completion_score),
+        startedAt: row.started_at ? new Date(row.started_at).toISOString() : null,
+        completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : null,
+        createdAt: new Date(row.created_at).toISOString(),
+        updatedAt: new Date(row.updated_at).toISOString(),
+    };
+}
+function mapCurriculumRow(row, lessons = []) {
+    return {
+        id: String(row.id),
+        userId: String(row.user_id),
+        targetLanguage: row.target_language,
+        interest: row.interest,
+        title: row.title,
+        cefrLevel: row.cefr_level,
+        status: row.status,
+        topicLocked: Boolean(row.topic_locked),
+        isBonus: Boolean(row.is_bonus),
+        createdAt: new Date(row.created_at).toISOString(),
+        updatedAt: new Date(row.updated_at).toISOString(),
+        lessons,
+    };
+}
+function mapWorkbookRow(row) {
+    return {
+        id: String(row.id),
+        userId: String(row.user_id),
+        curriculumId: row.curriculum_id ? String(row.curriculum_id) : null,
+        title: row.title,
+        workbookContent: row.workbook_content,
+        createdAt: new Date(row.created_at).toISOString(),
+    };
+}
 function resolveVocabFields(input) {
     const normalized = input.wordOrPhrase.trim();
     const isKorean = input.targetLanguage === 'Korean';
@@ -116,6 +179,10 @@ export class LocalFileStore {
             vocabulary: [],
             errors: [],
             sessionLogs: [],
+            curriculums: [],
+            curriculumLessons: [],
+            grammarProgress: [],
+            workbooks: [],
         };
     }
     async init() {
@@ -125,7 +192,15 @@ export class LocalFileStore {
         }
         if (fs.existsSync(this.filePath)) {
             const raw = fs.readFileSync(this.filePath, 'utf-8');
-            this.data = JSON.parse(raw);
+            const loaded = JSON.parse(raw);
+            this.data = {
+                ...this.data,
+                ...loaded,
+                curriculums: loaded.curriculums || [],
+                curriculumLessons: loaded.curriculumLessons || [],
+                grammarProgress: loaded.grammarProgress || [],
+                workbooks: loaded.workbooks || [],
+            };
         }
     }
     persist() {
@@ -221,6 +296,173 @@ export class LocalFileStore {
     }
     async listProgress(userId) {
         return this.data.progress.filter((p) => p.userId === userId);
+    }
+    async listCurriculums(userId, targetLanguage) {
+        return this.data.curriculums
+            .filter((curriculum) => curriculum.userId === userId &&
+            (!targetLanguage || curriculum.targetLanguage === targetLanguage))
+            .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+            .map((curriculum) => ({
+            ...curriculum,
+            lessons: this.data.curriculumLessons
+                .filter((lesson) => lesson.curriculumId === curriculum.id)
+                .sort((a, b) => a.sequenceNumber - b.sequenceNumber),
+        }));
+    }
+    async getCurriculum(userId, curriculumId) {
+        return (await this.listCurriculums(userId)).find((curriculum) => curriculum.id === curriculumId) || null;
+    }
+    async getActiveCurriculum(userId, targetLanguage) {
+        return (await this.listCurriculums(userId, targetLanguage))
+            .find((curriculum) => curriculum.status === 'active' && !curriculum.isBonus) || null;
+    }
+    async createCurriculum(userId, input) {
+        const now = new Date().toISOString();
+        if (!input.isBonus) {
+            for (const curriculum of this.data.curriculums) {
+                if (curriculum.userId === userId &&
+                    curriculum.targetLanguage === input.targetLanguage &&
+                    curriculum.status === 'active') {
+                    curriculum.status = 'archived';
+                    curriculum.updatedAt = now;
+                }
+            }
+        }
+        const curriculum = {
+            id: uuidv4(),
+            userId,
+            targetLanguage: input.targetLanguage,
+            interest: input.interest,
+            title: input.title,
+            cefrLevel: input.cefrLevel,
+            status: input.isBonus ? 'archived' : 'active',
+            topicLocked: input.topicLocked !== false,
+            isBonus: Boolean(input.isBonus),
+            createdAt: now,
+            updatedAt: now,
+        };
+        this.data.curriculums.push(curriculum);
+        input.lessons.forEach((lesson, index) => {
+            this.data.curriculumLessons.push({
+                ...createCurriculumLesson(lesson, index + 1, index === 0 ? 'ongoing' : 'upcoming'),
+                curriculumId: curriculum.id,
+            });
+        });
+        this.persist();
+        return this.getCurriculum(userId, curriculum.id);
+    }
+    async appendCurriculumLessons(userId, curriculumId, lessonInputs) {
+        const curriculum = this.data.curriculums.find((item) => item.id === curriculumId && item.userId === userId);
+        if (!curriculum || curriculum.status !== 'active')
+            return null;
+        const existing = this.data.curriculumLessons.filter((lesson) => lesson.curriculumId === curriculumId);
+        let sequenceNumber = existing.reduce((max, lesson) => Math.max(max, lesson.sequenceNumber), 0);
+        for (const lesson of lessonInputs) {
+            sequenceNumber += 1;
+            this.data.curriculumLessons.push({
+                ...createCurriculumLesson(lesson, sequenceNumber),
+                curriculumId,
+            });
+        }
+        curriculum.updatedAt = new Date().toISOString();
+        this.persist();
+        return this.getCurriculum(userId, curriculumId);
+    }
+    async updateCurriculumLesson(userId, curriculumId, lessonId, patch) {
+        const curriculum = this.data.curriculums.find((item) => item.id === curriculumId && item.userId === userId);
+        const lesson = this.data.curriculumLessons.find((item) => item.id === lessonId && item.curriculumId === curriculumId);
+        if (!curriculum || !lesson)
+            return null;
+        const now = new Date().toISOString();
+        lesson.status = patch.status;
+        lesson.completionScore = patch.completionScore ?? lesson.completionScore;
+        lesson.startedAt = patch.status === 'ongoing' ? lesson.startedAt || now : lesson.startedAt;
+        lesson.completedAt = patch.status === 'completed' ? now : null;
+        lesson.updatedAt = now;
+        if (patch.status === 'ongoing') {
+            for (const other of this.data.curriculumLessons) {
+                if (other.curriculumId === curriculumId && other.id !== lessonId && other.status === 'ongoing') {
+                    other.status = 'upcoming';
+                    other.updatedAt = now;
+                }
+            }
+        }
+        if ((patch.status === 'completed' || patch.status === 'skipped') &&
+            !this.data.curriculumLessons.some((item) => item.curriculumId === curriculumId && item.status === 'ongoing')) {
+            const next = this.data.curriculumLessons
+                .filter((item) => item.curriculumId === curriculumId && item.status === 'upcoming')
+                .sort((a, b) => a.sequenceNumber - b.sequenceNumber)[0];
+            if (next) {
+                next.status = 'ongoing';
+                next.startedAt = now;
+                next.updatedAt = now;
+            }
+        }
+        const remaining = this.data.curriculumLessons.some((item) => item.curriculumId === curriculumId &&
+            (item.status === 'upcoming' || item.status === 'ongoing'));
+        curriculum.status = remaining ? 'active' : 'completed';
+        curriculum.updatedAt = now;
+        this.persist();
+        return this.getCurriculum(userId, curriculumId);
+    }
+    async listGrammarProgress(userId, targetLanguage) {
+        return this.data.grammarProgress
+            .filter((item) => item.userId === userId &&
+            (!targetLanguage || item.targetLanguage === targetLanguage))
+            .sort((a, b) => a.masteryScore - b.masteryScore);
+    }
+    async recordGrammarProgress(input) {
+        const now = new Date().toISOString();
+        let progress = this.data.grammarProgress.find((item) => item.userId === input.userId &&
+            item.targetLanguage === input.targetLanguage &&
+            item.grammarPattern === input.grammarPattern);
+        if (!progress) {
+            progress = {
+                id: uuidv4(),
+                userId: input.userId,
+                targetLanguage: input.targetLanguage,
+                grammarPattern: input.grammarPattern,
+                masteryScore: 0.5,
+                occurrences: 0,
+                correctAttempts: 0,
+                totalAttempts: 0,
+            };
+            this.data.grammarProgress.push(progress);
+        }
+        progress.totalAttempts += 1;
+        if (input.correct)
+            progress.correctAttempts += 1;
+        else
+            progress.occurrences += 1;
+        progress.masteryScore = Math.min(1, Math.max(0, (progress.correctAttempts + 1) / (progress.totalAttempts + 2)));
+        progress.lastUserUtterance = input.userUtterance || progress.lastUserUtterance || '';
+        progress.recastCorrection = input.recastCorrection || progress.recastCorrection || '';
+        progress.grammarNote = input.grammarNote || progress.grammarNote || '';
+        progress.lastPracticedAt = now;
+        progress.updatedAt = now;
+        this.persist();
+        return progress;
+    }
+    async listWorkbooks(userId) {
+        return this.data.workbooks
+            .filter((workbook) => workbook.userId === userId)
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+    async createWorkbook(userId, input) {
+        const workbook = {
+            id: uuidv4(),
+            userId,
+            curriculumId: input.curriculumId || null,
+            title: input.title,
+            workbookContent: input.workbookContent,
+            createdAt: new Date().toISOString(),
+        };
+        this.data.workbooks.unshift(workbook);
+        this.persist();
+        return workbook;
+    }
+    async getWorkbook(userId, workbookId) {
+        return this.data.workbooks.find((workbook) => workbook.userId === userId && workbook.id === workbookId) || null;
     }
     async markLessonComplete(userId, lessonId, score) {
         const now = new Date().toISOString();
@@ -428,6 +670,15 @@ export class LocalFileStore {
             };
             this.data.errors.push(record);
         }
+        await this.recordGrammarProgress({
+            userId: input.userId,
+            targetLanguage: activeLang,
+            grammarPattern: input.errorPattern,
+            userUtterance: input.userUtterance,
+            recastCorrection: input.recastCorrection,
+            grammarNote: input.grammarNote,
+            correct: false,
+        });
         // Sync top 3 weak spots into Tier 3 Learner Profile for active language
         const sortedErrors = [...this.data.errors]
             .filter((e) => e.userId === input.userId && (e.targetLanguage || 'Spanish') === profile.targetLanguage)
@@ -739,6 +990,271 @@ export class PostgresStore {
             completedAt: r.completed_at ? new Date(r.completed_at).toISOString() : null,
         }));
     }
+    async listCurriculums(userId, targetLanguage) {
+        const params = [userId];
+        let languageClause = '';
+        if (targetLanguage) {
+            params.push(targetLanguage);
+            languageClause = ' AND target_language = $2';
+        }
+        const curricula = await this.pool.query(`SELECT * FROM user_curriculums
+       WHERE user_id = $1${languageClause}
+       ORDER BY updated_at DESC`, params);
+        if (curricula.rows.length === 0)
+            return [];
+        const ids = curricula.rows.map((row) => row.id);
+        const lessonRows = await this.pool.query(`SELECT * FROM curriculum_lessons
+       WHERE curriculum_id = ANY($1::uuid[])
+       ORDER BY sequence_number ASC`, [ids]);
+        const lessonsByCurriculum = new Map();
+        for (const row of lessonRows.rows) {
+            const key = String(row.curriculum_id);
+            const lessons = lessonsByCurriculum.get(key) || [];
+            lessons.push(mapCurriculumLessonRow(row));
+            lessonsByCurriculum.set(key, lessons);
+        }
+        return curricula.rows.map((row) => mapCurriculumRow(row, lessonsByCurriculum.get(String(row.id)) || []));
+    }
+    async getCurriculum(userId, curriculumId) {
+        return (await this.listCurriculums(userId)).find((curriculum) => curriculum.id === curriculumId) || null;
+    }
+    async getActiveCurriculum(userId, targetLanguage) {
+        return (await this.listCurriculums(userId, targetLanguage))
+            .find((curriculum) => curriculum.status === 'active' && !curriculum.isBonus) || null;
+    }
+    async createCurriculum(userId, input) {
+        const connection = await this.pool.connect();
+        try {
+            await connection.query('BEGIN');
+            if (!input.isBonus) {
+                await connection.query(`UPDATE user_curriculums SET status = 'archived', updated_at = NOW()
+           WHERE user_id = $1 AND target_language = $2 AND status = 'active'`, [
+                    userId,
+                    input.targetLanguage,
+                ]);
+            }
+            const result = await connection.query(`INSERT INTO user_curriculums (
+              user_id, target_language, interest, title, cefr_level, topic_locked, is_bonus, status
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [
+                userId,
+                input.targetLanguage,
+                input.interest,
+                input.title,
+                input.cefrLevel,
+                input.topicLocked !== false,
+                Boolean(input.isBonus),
+                input.isBonus ? 'archived' : 'active',
+            ]);
+            const curriculum = result.rows[0];
+            for (const [index, lesson] of input.lessons.entries()) {
+                await connection.query(`INSERT INTO curriculum_lessons (
+            curriculum_id, sequence_number, title, description, learning_objectives, vocabulary,
+            grammar_targets, conversation_milestones, status, started_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9 = 'ongoing' THEN NOW() ELSE NULL END)`, [
+                    curriculum.id,
+                    index + 1,
+                    lesson.title,
+                    lesson.description || '',
+                    JSON.stringify(lesson.learningObjectives || []),
+                    JSON.stringify(lesson.vocabulary || []),
+                    JSON.stringify(lesson.grammarTargets || []),
+                    JSON.stringify(lesson.conversationMilestones || []),
+                    index === 0 ? 'ongoing' : 'upcoming',
+                ]);
+            }
+            await connection.query('COMMIT');
+            return this.getCurriculum(userId, curriculum.id);
+        }
+        catch (error) {
+            await connection.query('ROLLBACK');
+            throw error;
+        }
+        finally {
+            connection.release();
+        }
+    }
+    async appendCurriculumLessons(userId, curriculumId, lessonInputs) {
+        const connection = await this.pool.connect();
+        try {
+            await connection.query('BEGIN');
+            const curriculum = await connection.query(`SELECT id FROM user_curriculums
+         WHERE id = $1 AND user_id = $2 AND status = 'active' FOR UPDATE`, [curriculumId, userId]);
+            if (curriculum.rows.length === 0) {
+                await connection.query('ROLLBACK');
+                return null;
+            }
+            const sequence = await connection.query('SELECT COALESCE(MAX(sequence_number), 0) AS max FROM curriculum_lessons WHERE curriculum_id = $1', [curriculumId]);
+            let nextSequence = Number(sequence.rows[0].max) + 1;
+            for (const lesson of lessonInputs) {
+                await connection.query(`INSERT INTO curriculum_lessons (
+            curriculum_id, sequence_number, title, description, learning_objectives, vocabulary,
+            grammar_targets, conversation_milestones
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [
+                    curriculumId,
+                    nextSequence++,
+                    lesson.title,
+                    lesson.description || '',
+                    JSON.stringify(lesson.learningObjectives || []),
+                    JSON.stringify(lesson.vocabulary || []),
+                    JSON.stringify(lesson.grammarTargets || []),
+                    JSON.stringify(lesson.conversationMilestones || []),
+                ]);
+            }
+            await connection.query('UPDATE user_curriculums SET updated_at = NOW() WHERE id = $1', [curriculumId]);
+            await connection.query('COMMIT');
+            return this.getCurriculum(userId, curriculumId);
+        }
+        catch (error) {
+            await connection.query('ROLLBACK');
+            throw error;
+        }
+        finally {
+            connection.release();
+        }
+    }
+    async updateCurriculumLesson(userId, curriculumId, lessonId, patch) {
+        const connection = await this.pool.connect();
+        try {
+            await connection.query('BEGIN');
+            const updated = await connection.query(`UPDATE curriculum_lessons cl
+         SET status = $4,
+             completion_score = COALESCE($5, cl.completion_score),
+             started_at = CASE WHEN $4 = 'ongoing' THEN COALESCE(cl.started_at, NOW()) ELSE cl.started_at END,
+             completed_at = CASE WHEN $4 = 'completed' THEN NOW() ELSE NULL END,
+             updated_at = NOW()
+         FROM user_curriculums uc
+         WHERE cl.id = $1 AND cl.curriculum_id = $2
+           AND uc.id = cl.curriculum_id AND uc.user_id = $3
+         RETURNING cl.sequence_number`, [
+                lessonId,
+                curriculumId,
+                userId,
+                patch.status,
+                patch.completionScore ?? null,
+            ]);
+            if (updated.rows.length === 0) {
+                await connection.query('ROLLBACK');
+                return null;
+            }
+            if (patch.status === 'ongoing') {
+                await connection.query(`UPDATE curriculum_lessons
+           SET status = 'upcoming', updated_at = NOW()
+           WHERE curriculum_id = $1 AND id <> $2 AND status = 'ongoing'`, [curriculumId, lessonId]);
+            }
+            else if (patch.status === 'completed' || patch.status === 'skipped') {
+                await connection.query(`UPDATE curriculum_lessons
+           SET status = 'ongoing', started_at = NOW(), updated_at = NOW()
+           WHERE id = (
+             SELECT id FROM curriculum_lessons
+             WHERE curriculum_id = $1 AND status = 'upcoming'
+             ORDER BY sequence_number ASC LIMIT 1
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM curriculum_lessons
+             WHERE curriculum_id = $1 AND status = 'ongoing'
+           )`, [curriculumId]);
+            }
+            await connection.query(`UPDATE user_curriculums uc
+         SET status = CASE WHEN EXISTS (
+               SELECT 1 FROM curriculum_lessons cl
+               WHERE cl.curriculum_id = uc.id AND cl.status IN ('upcoming', 'ongoing')
+             ) THEN 'active' ELSE 'completed' END,
+             updated_at = NOW()
+         WHERE uc.id = $1 AND uc.user_id = $2`, [curriculumId, userId]);
+            await connection.query('COMMIT');
+            return this.getCurriculum(userId, curriculumId);
+        }
+        catch (error) {
+            await connection.query('ROLLBACK');
+            throw error;
+        }
+        finally {
+            connection.release();
+        }
+    }
+    async listGrammarProgress(userId, targetLanguage) {
+        const result = targetLanguage
+            ? await this.pool.query('SELECT * FROM grammar_progress WHERE user_id = $1 AND target_language = $2 ORDER BY mastery_score ASC', [userId, targetLanguage])
+            : await this.pool.query('SELECT * FROM grammar_progress WHERE user_id = $1 ORDER BY mastery_score ASC', [userId]);
+        return result.rows.map((row) => ({
+            id: String(row.id),
+            userId: String(row.user_id),
+            targetLanguage: row.target_language,
+            grammarPattern: row.grammar_pattern,
+            masteryScore: Number(row.mastery_score),
+            occurrences: Number(row.occurrences),
+            correctAttempts: Number(row.correct_attempts),
+            totalAttempts: Number(row.total_attempts),
+            lastUserUtterance: row.last_user_utterance,
+            recastCorrection: row.recast_correction,
+            grammarNote: row.grammar_note,
+            lastPracticedAt: row.last_practiced_at ? new Date(row.last_practiced_at).toISOString() : null,
+            updatedAt: new Date(row.updated_at).toISOString(),
+        }));
+    }
+    async recordGrammarProgress(input) {
+        const result = await this.pool.query(`INSERT INTO grammar_progress (
+         user_id, target_language, grammar_pattern, mastery_score, occurrences, correct_attempts,
+         total_attempts, last_user_utterance, recast_correction, grammar_note, last_practiced_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,1,$7,$8,$9,NOW())
+       ON CONFLICT (user_id, target_language, grammar_pattern) DO UPDATE SET
+         occurrences = grammar_progress.occurrences + EXCLUDED.occurrences,
+         correct_attempts = grammar_progress.correct_attempts + EXCLUDED.correct_attempts,
+         total_attempts = grammar_progress.total_attempts + 1,
+         mastery_score = LEAST(1, GREATEST(0,
+           (grammar_progress.correct_attempts + EXCLUDED.correct_attempts + 1)::DOUBLE PRECISION /
+           (grammar_progress.total_attempts + 3))),
+         last_user_utterance = COALESCE(NULLIF(EXCLUDED.last_user_utterance, ''), grammar_progress.last_user_utterance),
+         recast_correction = COALESCE(NULLIF(EXCLUDED.recast_correction, ''), grammar_progress.recast_correction),
+         grammar_note = COALESCE(NULLIF(EXCLUDED.grammar_note, ''), grammar_progress.grammar_note),
+         last_practiced_at = NOW(),
+         updated_at = NOW()
+       RETURNING *`, [
+            input.userId,
+            input.targetLanguage,
+            input.grammarPattern,
+            input.correct ? 0.67 : 0.33,
+            input.correct ? 0 : 1,
+            input.correct ? 1 : 0,
+            input.userUtterance || '',
+            input.recastCorrection || '',
+            input.grammarNote || '',
+        ]);
+        const row = result.rows[0];
+        return {
+            id: String(row.id),
+            userId: String(row.user_id),
+            targetLanguage: row.target_language,
+            grammarPattern: row.grammar_pattern,
+            masteryScore: Number(row.mastery_score),
+            occurrences: Number(row.occurrences),
+            correctAttempts: Number(row.correct_attempts),
+            totalAttempts: Number(row.total_attempts),
+            lastUserUtterance: row.last_user_utterance,
+            recastCorrection: row.recast_correction,
+            grammarNote: row.grammar_note,
+            lastPracticedAt: row.last_practiced_at ? new Date(row.last_practiced_at).toISOString() : null,
+            updatedAt: new Date(row.updated_at).toISOString(),
+        };
+    }
+    async listWorkbooks(userId) {
+        const result = await this.pool.query('SELECT * FROM study_workbooks WHERE user_id = $1 ORDER BY created_at DESC', [userId]);
+        return result.rows.map(mapWorkbookRow);
+    }
+    async createWorkbook(userId, input) {
+        const result = await this.pool.query(`INSERT INTO study_workbooks (user_id, curriculum_id, title, workbook_content)
+       VALUES ($1,$2,$3,$4) RETURNING *`, [
+            userId,
+            input.curriculumId || null,
+            input.title,
+            JSON.stringify(input.workbookContent),
+        ]);
+        return mapWorkbookRow(result.rows[0]);
+    }
+    async getWorkbook(userId, workbookId) {
+        const result = await this.pool.query('SELECT * FROM study_workbooks WHERE user_id = $1 AND id = $2', [userId, workbookId]);
+        return result.rows.length ? mapWorkbookRow(result.rows[0]) : null;
+    }
     async markLessonComplete(userId, lessonId, score) {
         await this.pool.query(`INSERT INTO user_lesson_progress (user_id, lesson_id, completed, score, completed_at)
        VALUES ($1, $2, true, $3, NOW())
@@ -980,6 +1496,15 @@ export class PostgresStore {
             input.recastCorrection,
             input.grammarNote,
         ]);
+        await this.recordGrammarProgress({
+            userId: input.userId,
+            targetLanguage: activeLang,
+            grammarPattern: input.errorPattern,
+            userUtterance: input.userUtterance,
+            recastCorrection: input.recastCorrection,
+            grammarNote: input.grammarNote,
+            correct: false,
+        });
         const topErrors = await this.pool.query('SELECT * FROM error_events WHERE user_id = $1 AND target_language = $2 ORDER BY occurrences DESC LIMIT 3', [input.userId, profile.targetLanguage]);
         const weakSpots = topErrors.rows.map((e) => ({
             pattern: e.error_pattern,

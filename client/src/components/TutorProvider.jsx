@@ -193,13 +193,13 @@ export function TutorProvider({ children }) {
     }, []);
     const connectLiveSession = useCallback(async () => {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN)
-            return;
+            return liveMode === 'gemini-live';
         if (!audioRef.current) {
             audioRef.current = new LiveAudioEngine();
         }
         await audioRef.current.initPlayback();
         audioRef.current.setPlaybackRate(playbackRate);
-        await new Promise((resolve) => {
+        return await new Promise((resolve) => {
             const ws = new WebSocket(`${WS_BASE}/ws/tutor`);
             wsRef.current = ws;
             ws.onopen = () => {
@@ -217,11 +217,15 @@ export function TutorProvider({ children }) {
                         sessionIdRef.current = msg.sessionId;
                         setIsConnected(true);
                         setLiveMode(msg.mode || 'gemini-live');
+                        if (msg.mode === 'text-only') {
+                            audioRef.current?.stopMicCapture();
+                            setIsMicActive(false);
+                        }
                         setDueWordsInjected(msg.dueWords || []);
                         if (msg.message) {
                             appendOrUpdateCaption('tutor', msg.message, true, `notice-${Date.now()}`);
                         }
-                        resolve();
+                        resolve(msg.mode === 'gemini-live');
                         break;
                     case 'audio':
                         audioRef.current?.enqueuePcm24k(msg.data);
@@ -257,10 +261,12 @@ export function TutorProvider({ children }) {
                         for (const item of saved) {
                             addSessionWord(item, 'conversation_auto');
                         }
-                        if (saved.length > 0 || msg.recordedErrorsCount > 0) {
-                            const label = saved.length > 0
-                                ? `Saved "${saved[0].wordOrPhrase}" to SRS`
-                                : `Logged ${msg.recordedErrorsCount} pattern note`;
+                        if (saved.length > 0 || msg.recordedErrorsCount > 0 || msg.completedCurriculumLesson) {
+                            const label = msg.completedCurriculumLesson
+                                ? 'Curriculum lesson completed'
+                                : saved.length > 0
+                                    ? `Saved "${saved[0].wordOrPhrase}" to SRS`
+                                    : `Logged ${msg.recordedErrorsCount} pattern note`;
                             setRecentMemoryToast(label);
                             setTimeout(() => setRecentMemoryToast(null), 4000);
                             bumpMemoryVersion();
@@ -280,22 +286,23 @@ export function TutorProvider({ children }) {
                                 timestamp: new Date().toISOString(),
                             },
                         ]);
-                        resolve();
+                        resolve(false);
                         break;
                 }
             };
             ws.onerror = () => {
                 setIsConnected(false);
                 setLiveMode('disconnected');
-                resolve();
+                resolve(false);
             };
             ws.onclose = () => {
                 setIsConnected(false);
                 setLiveMode('disconnected');
                 setIsMicActive(false);
+                resolve(false);
             };
         });
-    }, [activeLessonId, addSessionWord, appendOrUpdateCaption, attachAudioToLatestTutorCaption, bumpMemoryVersion, playbackRate, screenContext]);
+    }, [activeLessonId, addSessionWord, appendOrUpdateCaption, attachAudioToLatestTutorCaption, bumpMemoryVersion, liveMode, playbackRate, screenContext]);
     const disconnectLiveSession = useCallback(() => {
         audioRef.current?.stopMicCapture();
         setIsMicActive(false);
@@ -336,7 +343,9 @@ export function TutorProvider({ children }) {
         }
     }, [captions, disconnectLiveSession, sessionWords.length, targetLanguage]);
     const startMic = useCallback(async () => {
-        await connectLiveSession();
+        const voiceAvailable = await connectLiveSession();
+        if (!voiceAvailable)
+            return;
         if (!audioRef.current) {
             audioRef.current = new LiveAudioEngine();
         }
@@ -394,6 +403,10 @@ export function TutorProvider({ children }) {
                 `local-t-${Date.now()}`,
                 res.supportTranslation || res.englishTranslation || ''
             );
+            if (res.completedCurriculumLesson) {
+                setRecentMemoryToast('Curriculum lesson completed');
+                window.setTimeout(() => setRecentMemoryToast(null), 4000);
+            }
             bumpMemoryVersion();
         }
         catch (err) {
@@ -415,6 +428,10 @@ export function TutorProvider({ children }) {
         const onKeyDown = (e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm') {
                 e.preventDefault();
+                if (window.location.pathname !== '/tutor') {
+                    window.location.assign('/tutor');
+                    return;
+                }
                 setIsOpen(true);
                 void toggleMic();
             }

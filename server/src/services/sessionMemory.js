@@ -12,8 +12,11 @@ export class SessionMemoryService {
     get remoteEnabled() {
         return Boolean(config.upstashRedisRestUrl && config.upstashRedisRestToken);
     }
-    remoteKey(sessionId) {
-        return `mumblebee:session:${sessionId}`;
+    sessionKey(userId, sessionId) {
+        return `${userId}:${sessionId}`;
+    }
+    remoteKey(userId, sessionId) {
+        return `session:${userId}:${sessionId}`;
     }
     queueRemoteSave(window) {
         if (!this.remoteEnabled)
@@ -27,14 +30,14 @@ export class SessionMemoryService {
                     Authorization: `Bearer ${config.upstashRedisRestToken}`,
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify(['SET', this.remoteKey(window.sessionId), value, 'EX', String(Math.ceil(this.ttlMs / 1000))]),
+                body: JSON.stringify(['SET', this.remoteKey(window.userId, window.sessionId), value, 'EX', String(Math.ceil(this.ttlMs / 1000))]),
             });
         })
             .catch(() => {
             // Continue with the in-memory session buffer if Redis is unavailable.
         });
     }
-    async readRemote(sessionId) {
+    async readRemote(sessionId, userId) {
         if (!this.remoteEnabled)
             return null;
         try {
@@ -44,7 +47,7 @@ export class SessionMemoryService {
                     Authorization: `Bearer ${config.upstashRedisRestToken}`,
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify(['GET', this.remoteKey(sessionId)]),
+                body: JSON.stringify(['GET', this.remoteKey(userId, sessionId)]),
             });
             if (!response.ok)
                 return null;
@@ -53,7 +56,7 @@ export class SessionMemoryService {
                 return null;
             const restored = JSON.parse(payload.result);
             restored.lastActiveAt = Date.now();
-            this.sessions.set(sessionId, restored);
+            this.sessions.set(this.sessionKey(userId, sessionId), restored);
             return restored;
         }
         catch {
@@ -74,7 +77,8 @@ export class SessionMemoryService {
     }
     getOrCreate(sessionId, userId) {
         this.pruneExpired();
-        const existing = this.sessions.get(sessionId);
+        const key = this.sessionKey(userId, sessionId);
+        const existing = this.sessions.get(key);
         if (existing) {
             existing.lastActiveAt = Date.now();
             return existing;
@@ -85,7 +89,7 @@ export class SessionMemoryService {
             turns: [],
             lastActiveAt: Date.now(),
         };
-        this.sessions.set(sessionId, created);
+        this.sessions.set(key, created);
         return created;
     }
     appendTurn(sessionId, userId, turn) {
@@ -98,39 +102,40 @@ export class SessionMemoryService {
         this.queueRemoteSave(win);
         return win.turns;
     }
-    getTurns(sessionId) {
+    getTurns(sessionId, userId) {
         this.pruneExpired();
-        return this.sessions.get(sessionId)?.turns || [];
+        return this.sessions.get(this.sessionKey(userId, sessionId))?.turns || [];
     }
-    async getTurnsAsync(sessionId) {
+    async getTurnsAsync(sessionId, userId) {
         this.pruneExpired();
-        const existing = this.sessions.get(sessionId);
+        const key = this.sessionKey(userId, sessionId);
+        const existing = this.sessions.get(key);
         if (existing)
             return existing.turns;
-        const restored = await this.readRemote(sessionId);
+        const restored = await this.readRemote(sessionId, userId);
         return restored?.turns || [];
     }
-    setResumptionHandle(sessionId, handle) {
-        const win = this.sessions.get(sessionId);
+    setResumptionHandle(sessionId, userId, handle) {
+        const win = this.sessions.get(this.sessionKey(userId, sessionId));
         if (win) {
             win.resumptionHandle = handle;
             win.lastActiveAt = Date.now();
             this.queueRemoteSave(win);
         }
     }
-    getResumptionHandle(sessionId) {
+    getResumptionHandle(sessionId, userId) {
         this.pruneExpired();
-        return this.sessions.get(sessionId)?.resumptionHandle;
+        return this.sessions.get(this.sessionKey(userId, sessionId))?.resumptionHandle;
     }
-    async getResumptionHandleAsync(sessionId) {
+    async getResumptionHandleAsync(sessionId, userId) {
         this.pruneExpired();
-        const existing = this.sessions.get(sessionId);
+        const existing = this.sessions.get(this.sessionKey(userId, sessionId));
         if (existing)
             return existing.resumptionHandle;
-        return (await this.readRemote(sessionId))?.resumptionHandle;
+        return (await this.readRemote(sessionId, userId))?.resumptionHandle;
     }
-    clearSession(sessionId) {
-        this.sessions.delete(sessionId);
+    clearSession(sessionId, userId) {
+        this.sessions.delete(this.sessionKey(userId, sessionId));
         if (this.remoteEnabled) {
             this.remoteWriteQueue = this.remoteWriteQueue.then(async () => {
                 await fetch(config.upstashRedisRestUrl, {
@@ -139,7 +144,7 @@ export class SessionMemoryService {
                         Authorization: `Bearer ${config.upstashRedisRestToken}`,
                         'Content-Type': 'application/json',
                     },
-                    body: JSON.stringify(['DEL', this.remoteKey(sessionId)]),
+                    body: JSON.stringify(['DEL', this.remoteKey(userId, sessionId)]),
                 });
             }).catch(() => { });
         }
