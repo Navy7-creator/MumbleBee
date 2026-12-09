@@ -6,7 +6,7 @@ import { getClientLanguageMeta } from '@/lib/languages';
 import { LiveBilingualTranscript } from './LiveBilingualTranscript';
 import { useTutor } from './TutorProvider';
 export function TutorWidget({ embedded = false }) {
-    const { isOpen, setIsOpen, activeTab, setActiveTab, isConnected, liveMode, isMicActive, isTutorSpeaking, micRms, playbackRate, captions, correctionCards, dueWordsInjected, recentMemoryToast, bumpMemoryVersion, targetLanguage, nativeLanguage, tutorName, tutorPersonality, focusTrack, shadowPhrase, connectLiveSession, endVoiceSession, sessionWords, addSessionWord, isWordInSession, setShowSessionSummary, toggleMic, startMic, stopMic, sendTextPrompt, sendVideoFrameBase64, triggerBargeIn, } = useTutor();
+    const { isOpen, setIsOpen, activeTab, setActiveTab, isConnected, liveMode, isMicActive, isTutorSpeaking, playbackRate, captions, correctionCards, dueWordsInjected, recentMemoryToast, bumpMemoryVersion, targetLanguage, nativeLanguage, tutorName, tutorPersonality, focusTrack, shadowPhrase, connectLiveSession, endVoiceSession, sessionWords, addSessionWord, isWordInSession, setShowSessionSummary, toggleMic, startMic, stopMic, sendTextPrompt, sendVideoFrameBase64, triggerBargeIn, } = useTutor();
     const langMeta = getClientLanguageMeta(targetLanguage);
     const [inputText, setInputText] = useState('');
     // Vision camera state
@@ -220,7 +220,7 @@ export function TutorWidget({ embedded = false }) {
                 </div>
                 <p className="text-[11px] text-slate-300">
                   {isMicActive
-                ? 'Listening · Speak anytime to barge-in'
+                  ? 'Mic on · listening between replies'
                 : isTutorSpeaking
                     ? 'Speaking · Tap Interrupt or speak'
                     : `Ctrl+M for mic · ${focusTrack}`}
@@ -290,7 +290,7 @@ export function TutorWidget({ embedded = false }) {
                     : 'bg-slate-900 text-white hover:bg-slate-800'}`}>
                     {isMicActive ? (<>
                         <MicOff className="h-3.5 w-3.5"/>
-                        <span>Live Mic On ({Math.min(100, Math.round(micRms * 500))}%)</span>
+                        <span>Live Mic On</span>
                       </>) : (<>
                         {liveMode === 'text-only' ? <MicOff className="h-3.5 w-3.5"/> : <Mic className="h-3.5 w-3.5"/>}
                         <span>{liveMode === 'text-only' ? 'Voice is resting today' : 'Hands-Free Voice'}</span>

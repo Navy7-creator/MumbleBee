@@ -93,8 +93,8 @@ export function StudyResources({ curriculumId }) {
             <h2 className="mb-3 text-xl font-black">Vocabulary &amp; pronunciation</h2>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-left text-sm">
-                <thead><tr className="bg-amber-50"><th className="p-2">Word</th><th className="p-2">Romanization</th><th className="p-2">Pronunciation guide</th><th className="p-2">Meaning</th></tr></thead>
-                <tbody>{(content.vocabulary || []).map((item, index) => <tr key={`${item.word}-${index}`} className="border-b border-orange-100"><td className="p-2 font-semibold">{item.word}</td><td className="p-2">{item.romanization || '—'}</td><td className="p-2">{item.pronunciationGuide || '—'}</td><td className="p-2">{item.meaning}</td></tr>)}</tbody>
+                <thead><tr className="bg-amber-50"><th className="p-2">Word</th><th className="p-2">Reading</th><th className="p-2">Romanization</th><th className="p-2">Pronunciation guide</th><th className="p-2">IPA</th><th className="p-2">Meaning and example</th></tr></thead>
+                <tbody>{(content.vocabulary || []).map((item, index) => <tr key={`${item.word}-${index}`} className="border-b border-orange-100"><td className="p-2 font-semibold">{item.word}</td><td className="p-2">{item.reading || '—'}</td><td className="p-2">{item.romanization || '—'}</td><td className="p-2">{item.pronunciationGuide || '—'}{item.phoneticNotes && <span className="mt-1 block text-xs text-stone-500">{item.phoneticNotes}</span>}</td><td className="p-2">{item.ipa || '—'}</td><td className="p-2">{item.meaning}{item.exampleTarget && <span className="mt-1 block font-medium">{item.exampleTarget}</span>}{item.exampleEnglish && <span className="mt-1 block text-stone-500">{item.exampleEnglish}</span>}</td></tr>)}</tbody>
               </table>
             </div>
           </section>

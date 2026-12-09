@@ -2,6 +2,15 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Check, LoaderCircle, Plus, SkipForward, Sparkles } from 'lucide-react';
 import { api } from '@/lib/api';
 
+const INTEREST_SUGGESTIONS = {
+  Korean: ['K-Pop', 'K-Dramas', 'Variety Shows'],
+  Japanese: ['Anime', 'Manga', 'J-Pop', 'Gaming'],
+  Mandarin: ['C-Dramas', 'Xianxia / Historical', 'Mandopop'],
+  Thai: ['BL Dramas', 'GL Dramas', 'T-Pop', 'Thai Food'],
+  Spanish: ['Latin Music', 'Spanish Series', 'Travel'],
+  French: ['French Cinema', 'Chanson / Rap', 'Café and Fashion'],
+};
+
 function ProgressBar({ label, value }) {
   const percent = Math.round(Math.max(0, Math.min(1, value)) * 100);
   return (
@@ -99,9 +108,10 @@ export function CurriculumTracker({ language, onResume }) {
     setSaving(true);
     setError('');
     try {
-      await api.appendCurriculumLesson(selected.id, tangent.trim());
+      const bonus = await api.appendCurriculumLesson(selected.id, tangent.trim());
       setTangent('');
       await refresh();
+      if (bonus?.id) setSelectedId(bonus.id);
     } catch (err) {
       setError(err.message || 'Could not add this side topic.');
     } finally {
@@ -124,6 +134,15 @@ export function CurriculumTracker({ language, onResume }) {
             {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Create my path
           </button>
         </div>
+        {!!INTEREST_SUGGESTIONS[language]?.length && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {INTEREST_SUGGESTIONS[language].map((suggestion) => (
+              <button key={suggestion} type="button" onClick={() => setInterest(suggestion)} className="rounded-full border border-orange-200 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-50">
+                {suggestion}
+              </button>
+            ))}
+          </div>
+        )}
         {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
       </form>
 
@@ -131,7 +150,7 @@ export function CurriculumTracker({ language, onResume }) {
         <label className="block text-sm font-semibold text-stone-700">
           Curriculum
           <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)} className="mt-1 w-full rounded-xl border border-orange-200 bg-white px-3 py-2">
-            {curriculums.map((item) => <option key={item.id} value={item.id}>{item.title}{item.isBonus ? ' · bonus' : ''}</option>)}
+            {curriculums.map((item) => <option key={item.id} value={item.id}>{item.title}{item.isStarter ? ' · starter' : ''}{item.isBonus ? ' · bonus' : ''}</option>)}
           </select>
         </label>
       )}
@@ -140,7 +159,7 @@ export function CurriculumTracker({ language, onResume }) {
         <div className="rounded-3xl border border-orange-100 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-amber-800">{selected.interest}</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-800">{selected.interest}{selected.isStarter ? ' · starter path' : ''}</p>
               <h2 className="mt-1 text-2xl font-black">{selected.title}</h2>
               <p className="mt-1 text-sm text-stone-600">{selected.cefrLevel} · {selected.status}{selected.topicLocked ? ' · topic-locked' : ''}</p>
             </div>
@@ -160,7 +179,11 @@ export function CurriculumTracker({ language, onResume }) {
               <li key={lesson.id} className="rounded-2xl border border-orange-100 bg-[#fffaf0] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold uppercase text-amber-800">{lesson.status}</p>
+                    <p className="flex items-center gap-1 text-xs font-bold uppercase text-amber-800">
+                      {lesson.status === 'completed' && <Check className="h-3.5 w-3.5" aria-label="Completed" />}
+                      {lesson.cefrLevel ? `${lesson.cefrLevel} · ${lesson.status}` : lesson.status}
+                      {lesson.isBonus && ' · bonus'}
+                    </p>
                     <h3 className="mt-1 font-bold">{lesson.sequenceNumber}. {lesson.title}</h3>
                     <p className="mt-1 text-sm text-stone-600">{lesson.description}</p>
                     {!!lesson.learningObjectives?.length && <p className="mt-2 text-xs text-stone-500">Goal: {lesson.learningObjectives.join(' · ')}</p>}
@@ -168,7 +191,7 @@ export function CurriculumTracker({ language, onResume }) {
                   <div className="flex shrink-0 gap-2">
                     {lesson.status !== 'completed' && lesson.status !== 'skipped' && (
                       <>
-                        <button type="button" disabled={saving} onClick={() => void updateLesson(lesson, 'skipped')} className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600"><SkipForward className="h-3.5 w-3.5" /> Already know</button>
+                        <button type="button" disabled={saving} onClick={() => void updateLesson(lesson, 'skipped')} className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600"><SkipForward className="h-3.5 w-3.5" /> Skip topic (already know)</button>
                         <button type="button" disabled={saving} onClick={() => void updateLesson(lesson, 'completed')} className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800"><Check className="h-3.5 w-3.5" /> Complete</button>
                       </>
                     )}

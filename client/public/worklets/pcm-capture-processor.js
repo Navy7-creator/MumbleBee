@@ -29,11 +29,6 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
     if (!channel || channel.length === 0) return true;
 
     const ratio = sampleRate / this.targetRate;
-    let sumSq = 0;
-    for (let i = 0; i < channel.length; i++) {
-      sumSq += channel[i] * channel[i];
-    }
-    const rms = Math.sqrt(sumSq / channel.length);
 
     while (this.phase < channel.length) {
       const idx = Math.floor(this.phase);
@@ -47,7 +42,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
 
       if (this.bufferIndex >= this.frameSamples) {
         const out = this.buffer.slice(0);
-        this.port.postMessage({ type: 'audio', pcm16: out.buffer, rms }, [out.buffer]);
+        this.port.postMessage({ type: 'audio', pcm16: out.buffer }, [out.buffer]);
         this.bufferIndex = 0;
       }
 

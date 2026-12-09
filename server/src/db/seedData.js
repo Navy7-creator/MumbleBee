@@ -1,4 +1,4 @@
-import { FRENCH_LESSONS, JAPANESE_LESSONS, KOREAN_LESSONS, MANDARIN_LESSONS, MULTI_LANG_ERRORS, MULTI_LANG_VOCABULARY, THAI_LESSONS, } from './multiLangSeeds.js';
+import { MULTI_LANG_ERRORS, MULTI_LANG_VOCABULARY, STARTER_LESSONS, STARTER_SAMPLE_VOCABULARY } from './multiLangSeeds.js';
 export const SEED_USER_ID = '11111111-1111-4111-8111-111111111111';
 export const SEED_PROFILE = {
     userId: SEED_USER_ID,
@@ -435,15 +435,8 @@ export const SPANISH_LESSONS = [
 ];
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 const daysFromNow = (d) => new Date(Date.now() + d * 86400_000).toISOString();
-export const SEED_LESSONS = [
-    ...SPANISH_LESSONS,
-    ...KOREAN_LESSONS,
-    ...FRENCH_LESSONS,
-    ...MANDARIN_LESSONS,
-    ...JAPANESE_LESSONS,
-    ...THAI_LESSONS,
-];
-export const SEED_VOCABULARY = [
+export const SEED_LESSONS = STARTER_LESSONS;
+const VOCABULARY_SEEDS = [
     {
         id: '20000000-0000-4000-8000-000000000001',
         userId: SEED_USER_ID,
@@ -565,11 +558,20 @@ export const SEED_VOCABULARY = [
         createdAt: hoursAgo(200),
     },
     ...MULTI_LANG_VOCABULARY,
+    ...STARTER_SAMPLE_VOCABULARY,
 ];
+const seenVocabularySeedKeys = new Set();
+export const SEED_VOCABULARY = VOCABULARY_SEEDS.filter((item) => {
+    const key = `${item.userId}:${item.targetLanguage}:${item.wordOrPhrase.toLocaleLowerCase()}`;
+    if (seenVocabularySeedKeys.has(key))
+        return false;
+    seenVocabularySeedKeys.add(key);
+    return true;
+});
 export const SEED_PROGRESS = [
     {
         userId: SEED_USER_ID,
-        lessonId: 'es-a1-u1',
+        lessonId: 'es-a1-starter-1',
         completed: true,
         score: 92,
         completedAt: hoursAgo(48),

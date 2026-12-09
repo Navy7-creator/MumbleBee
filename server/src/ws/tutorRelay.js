@@ -1,10 +1,12 @@
 import { Modality } from '@google/genai';
 import { v4 as uuidv4 } from 'uuid';
 import { WebSocket } from 'ws';
+import { z } from 'zod';
 import { config } from '../config.js';
 import { getLanguageConfig } from '../config/languages.js';
 import { buildTutorSystemInstruction } from '../prompts/tutorPrompt.js';
 import { processTurnMemoryAsync } from '../services/extractor.js';
+import { createInterestCurriculum, CURRICULUM_TOOL } from '../services/curriculumGenerator.js';
 import { getGeminiBetaClient, isGeminiConfigured } from '../services/geminiClient.js';
 import { isGeminiRateLimited } from '../services/geminiFallback.js';
 import { getTranscriptPronunciationGuide, translateTranscriptText } from '../services/translator.js';
@@ -118,6 +120,7 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
             translationState.user = { inFlight: false, pendingText: null, lastEnglish: '', seq: 0 };
             translationState.tutor = { inFlight: false, pendingText: null, lastEnglish: '', seq: 0 };
             currentTurnId = uuidv4();
+            safeSend(ws, { type: 'turn_complete', turnId: finishedTurnId });
             if (!userText && !tutorText) {
                 return;
             }
@@ -170,7 +173,6 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
                     modality: lastModality,
                 });
             }
-            safeSend(ws, { type: 'turn_complete', turnId: finishedTurnId });
             // Asynchronous Tier 2 background extraction worker (non-blocking)
             void (async () => {
                 try {
@@ -214,13 +216,15 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
             activeTargetLanguage = profile.targetLanguage || 'Korean';
             activeNativeLanguage = profile.nativeLanguage || 'English';
             const langCfg = getLanguageConfig(profile.targetLanguage);
-            const [dueVocab, activeLesson, knownVocabulary, grammarProgress, activeCurriculum] = await Promise.all([
+            await store.ensureStarterCurriculum(userId, activeTargetLanguage);
+            const [dueVocab, activeLesson, knownVocabulary, grammarProgress, initialCurriculum] = await Promise.all([
                 store.getDueVocabularyForReinforcement(userId, 3, profile.targetLanguage),
                 lessonId ? store.getLesson(lessonId) : Promise.resolve(null),
                 store.listVocabulary(userId, { status: 'known', targetLanguage: profile.targetLanguage }),
                 store.listGrammarProgress(userId, profile.targetLanguage),
                 store.getActiveCurriculum(userId, profile.targetLanguage),
             ]);
+            let activeCurriculum = initialCurriculum;
             const dueWordsSummary = dueVocab.map((v) => ({
                 id: v.id,
                 wordOrPhrase: v.wordOrPhrase,
@@ -260,13 +264,15 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
                     config: {
                         responseModalities: [Modality.AUDIO],
                         systemInstruction: { parts: [{ text: systemInstruction }] },
+                        tools: [CURRICULUM_TOOL],
                         speechConfig: {
+                            languageCode: langCfg.bcp47.split('-')[0],
                             voiceConfig: {
                                 prebuiltVoiceConfig: { voiceName: langCfg.voiceName },
                             },
                         },
-                        inputAudioTranscription: {},
-                        outputAudioTranscription: {},
+                        inputAudioTranscription: { languageCodes: [langCfg.bcp47] },
+                        outputAudioTranscription: { languageCodes: [langCfg.bcp47] },
                         contextWindowCompression: { slidingWindow: {} },
                         sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
                     },
@@ -283,6 +289,56 @@ export function attachTutorWebSocket(wss, store, sessionMemory) {
                         onmessage: (msg) => {
                             if (isClosing)
                                 return;
+                            if (msg.toolCall?.functionCalls?.length) {
+                                void (async () => {
+                                    const functionCalls = msg.toolCall.functionCalls || [];
+                                    const call = functionCalls[0];
+                                    if (functionCalls.length > 1) {
+                                        throw new Error('Only one curriculum action can run per Tutor turn.');
+                                    }
+                                    if (call.name !== 'create_interest_curriculum') {
+                                        throw new Error(`Unsupported Tutor tool: ${call.name || 'unknown'}`);
+                                    }
+                                    const args = z.object({ interest: z.string().trim().min(2).max(160) }).parse(call.args || {});
+                                    activeCurriculum = await createInterestCurriculum(store, ai, userId, profile, args.interest);
+                                    const updatedInstruction = buildTutorSystemInstruction({
+                                        profile,
+                                        dueVocabulary: dueVocab,
+                                        knownVocabulary,
+                                        grammarProgress,
+                                        activeCurriculum,
+                                        activeLesson,
+                                        screenContext: startMsg.screenContext,
+                                    });
+                                    liveSession?.sendContextUpdate({
+                                        systemInstruction: { parts: [{ text: updatedInstruction }] },
+                                    });
+                                    liveSession?.sendToolResponse({
+                                        functionResponses: [{
+                                            id: call.id,
+                                            name: call.name,
+                                            response: {
+                                                output: {
+                                                    curriculumId: activeCurriculum.id,
+                                                    title: activeCurriculum.title,
+                                                    interest: activeCurriculum.interest,
+                                                },
+                                            },
+                                        }],
+                                    });
+                                })().catch((error) => {
+                                    safeSend(ws, { type: 'error', code: 'CURRICULUM_TOOL_ERROR', message: error.message });
+                                    if (msg.toolCall?.functionCalls?.[0]) {
+                                        liveSession?.sendToolResponse({
+                                            functionResponses: [{
+                                                id: msg.toolCall.functionCalls[0].id,
+                                                name: msg.toolCall.functionCalls[0].name,
+                                                response: { error: error.message },
+                                            }],
+                                        });
+                                    }
+                                });
+                            }
                             if (msg.sessionResumptionUpdate?.resumable && msg.sessionResumptionUpdate.newHandle) {
                                 sessionMemory.setResumptionHandle(sessionId, userId, msg.sessionResumptionUpdate.newHandle);
                             }

@@ -93,9 +93,16 @@ describe('MumbleBee REST API Integration (In-Process)', () => {
         expect(analytics.json.sidekickWords).toBeGreaterThan(0);
     });
     it('exposes persisted grammar practice and curriculum state', async () => {
-        const curriculumList = await invokeApp(app, 'GET', '/api/curriculums?lang=Korean');
-        expect(curriculumList.status).toBe(200);
-        expect(Array.isArray(curriculumList.json)).toBe(true);
+        for (const language of ['Korean', 'Japanese', 'Mandarin', 'Thai', 'Spanish', 'French']) {
+            const curriculumList = await invokeApp(app, 'GET', `/api/curriculums?lang=${language}`);
+            expect(curriculumList.status).toBe(200);
+            const starter = curriculumList.json.find((curriculum) => curriculum.isStarter);
+            expect(starter.lessons).toHaveLength(6);
+            expect(starter.lessons.map((lesson) => lesson.cefrLevel)).toEqual(['A1', 'A1', 'A2', 'A2', 'B1', 'B2']);
+            expect(starter.lessons.map((lesson) => lesson.status)).toEqual([
+                'ongoing', 'upcoming', 'upcoming', 'upcoming', 'upcoming', 'upcoming',
+            ]);
+        }
 
         const practice = await invokeApp(app, 'POST', '/api/grammar-progress/practice', {
             targetLanguage: 'Japanese',

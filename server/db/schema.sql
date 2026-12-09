@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS vocabulary_bank (
   word_type TEXT NOT NULL DEFAULT '',
   context_sentence TEXT NOT NULL,
   example_korean TEXT NOT NULL DEFAULT '',
+  example_target TEXT NOT NULL DEFAULT '',
   example_english TEXT NOT NULL DEFAULT '',
   audio_url TEXT NOT NULL DEFAULT '',
   pronunciation_audio_url TEXT NOT NULL DEFAULT '',
@@ -122,6 +123,7 @@ ALTER TABLE vocabulary_bank ADD COLUMN IF NOT EXISTS pronunciation_audio_url TEX
 ALTER TABLE vocabulary_bank ADD COLUMN IF NOT EXISTS english_meaning TEXT NOT NULL DEFAULT '';
 ALTER TABLE vocabulary_bank ADD COLUMN IF NOT EXISTS word_type TEXT NOT NULL DEFAULT '';
 ALTER TABLE vocabulary_bank ADD COLUMN IF NOT EXISTS example_korean TEXT NOT NULL DEFAULT '';
+ALTER TABLE vocabulary_bank ADD COLUMN IF NOT EXISTS example_target TEXT NOT NULL DEFAULT '';
 ALTER TABLE vocabulary_bank ADD COLUMN IF NOT EXISTS example_english TEXT NOT NULL DEFAULT '';
 ALTER TABLE vocabulary_bank ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'learning' CHECK (status IN ('known', 'learning', 'difficult'));
 ALTER TABLE vocabulary_bank ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'conversation_auto' CHECK (source IN ('transcript_click', 'conversation_auto'));
@@ -178,26 +180,44 @@ CREATE TABLE IF NOT EXISTS user_curriculums (
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'archived')),
   topic_locked BOOLEAN NOT NULL DEFAULT TRUE,
   is_bonus BOOLEAN NOT NULL DEFAULT FALSE,
+  is_starter BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
+ALTER TABLE user_curriculums ADD COLUMN IF NOT EXISTS is_starter BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_user_curriculums_active
   ON user_curriculums (user_id, target_language, status, updated_at DESC);
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_indexes
+    WHERE schemaname = current_schema()
+      AND indexname = 'idx_user_curriculums_one_active'
+      AND indexdef NOT LIKE '%is_starter%'
+  ) THEN
+    DROP INDEX idx_user_curriculums_one_active;
+  END IF;
+END
+$$;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_user_curriculums_one_active
   ON user_curriculums (user_id, target_language)
-  WHERE status = 'active' AND is_bonus = FALSE;
+  WHERE status = 'active' AND is_bonus = FALSE AND is_starter = FALSE;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_curriculums_one_starter
+  ON user_curriculums (user_id, target_language)
+  WHERE is_starter = TRUE;
 
 CREATE TABLE IF NOT EXISTS curriculum_lessons (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   curriculum_id UUID NOT NULL REFERENCES user_curriculums(id) ON DELETE CASCADE,
   sequence_number INTEGER NOT NULL,
+  cefr_level TEXT,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   learning_objectives JSONB NOT NULL DEFAULT '[]'::jsonb,
   vocabulary JSONB NOT NULL DEFAULT '[]'::jsonb,
   grammar_targets JSONB NOT NULL DEFAULT '[]'::jsonb,
   conversation_milestones JSONB NOT NULL DEFAULT '[]'::jsonb,
+  is_bonus BOOLEAN NOT NULL DEFAULT FALSE,
   status TEXT NOT NULL DEFAULT 'upcoming' CHECK (status IN ('upcoming', 'ongoing', 'completed', 'skipped')),
   completion_score INTEGER NOT NULL DEFAULT 0 CHECK (completion_score BETWEEN 0 AND 100),
   started_at TIMESTAMPTZ,
@@ -206,7 +226,8 @@ CREATE TABLE IF NOT EXISTS curriculum_lessons (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (curriculum_id, sequence_number)
 );
-
+ALTER TABLE curriculum_lessons ADD COLUMN IF NOT EXISTS cefr_level TEXT;
+ALTER TABLE curriculum_lessons ADD COLUMN IF NOT EXISTS is_bonus BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_curriculum_lessons_order
   ON curriculum_lessons (curriculum_id, sequence_number);
 

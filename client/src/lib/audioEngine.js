@@ -154,7 +154,7 @@ export class LiveAudioEngine {
         this.captureNode.port.onmessage = (event) => {
             if (event.data?.type === 'audio' && event.data.pcm16) {
                 const b64 = arrayBufferToBase64(event.data.pcm16);
-                onAudioChunk(b64, Number(event.data.rms || 0));
+                onAudioChunk(b64);
             }
         };
         source.connect(this.captureNode);

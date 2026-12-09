@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, BookOpenCheck, MessageCircle, Settings2, Wifi, WifiOff, Sparkles, Music2, Clapperboard, Volume2, ChartNoAxesCombined } from 'lucide-react';
+import { BookOpen, BookOpenCheck, MessageCircle, Settings2, Wifi, WifiOff, Sparkles, Music2, Clapperboard, Volume2, ChartNoAxesCombined, BriefcaseBusiness } from 'lucide-react';
 import { FlashcardDeck } from '@/components/FlashcardDeck';
 import { LearnPathView } from '@/components/LearnPathView';
 import { MemoryAnalyticsView } from '@/components/MemoryAnalyticsView';
@@ -11,6 +11,7 @@ import { useTutor } from '@/components/TutorProvider';
 import { api } from '@/lib/api';
 import { getClientLanguageMeta } from '@/lib/languages';
 import { speakPhrase } from '@/lib/audioEngine';
+import { InterviewQuestionTracker } from '@/components/InterviewQuestionTracker';
 
 const WORKSPACE_TABS = [
   { id: 'chat', label: 'Live Voice Chat', icon: MessageCircle },
@@ -18,6 +19,7 @@ const WORKSPACE_TABS = [
   { id: 'basics', label: 'Build Your Basics', icon: BookOpen },
   { id: 'listening', label: 'Listening Room', icon: Volume2 },
   { id: 'flashcards', label: 'My Flashcards', icon: BookOpenCheck },
+  { id: 'interview', label: 'Interview Prep', icon: BriefcaseBusiness },
   { id: 'progress', label: 'My Progress', icon: ChartNoAxesCombined },
 ];
 
@@ -66,7 +68,7 @@ export default function HomePage() {
       const [serviceHealth, learnerProfile] = await Promise.all([api.health(), api.getProfile()]);
       setHealth(serviceHealth);
       setProfile(learnerProfile);
-      setTargetLanguage(learnerProfile.targetLanguage);
+      setTargetLanguage(learnerProfile.targetLanguage, { preserveConversation: true });
       setNativeLanguage(learnerProfile.nativeLanguage || 'English');
       setFocusTrack(learnerProfile.focusTrack || 'Everyday Conversation & Travel');
       setTutorName(learnerProfile.tutorName || getClientLanguageMeta(learnerProfile.targetLanguage).tutorName);
@@ -388,6 +390,8 @@ export default function HomePage() {
             <FlashcardDeck onReviewed={() => void refreshProfile()} />
           </section>
         )}
+
+        {workspaceTab === 'interview' && <InterviewQuestionTracker />}
       </main>
     </div>
   );

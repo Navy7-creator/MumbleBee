@@ -3,6 +3,35 @@ import { WS_BASE, api } from '@/lib/api';
 import { LiveAudioEngine } from '@/lib/audioEngine';
 import { getClientLanguageMeta } from '@/lib/languages';
 const TutorContext = createContext(null);
+const CURRENT_CONVERSATION_STORAGE_KEY = 'mumblebee.currentConversation.v1';
+
+function readStoredConversation() {
+    if (typeof window === 'undefined') {
+        return null;
+    }
+    try {
+        const stored = window.sessionStorage.getItem(CURRENT_CONVERSATION_STORAGE_KEY);
+        if (!stored) {
+            return null;
+        }
+        const conversation = JSON.parse(stored);
+        if (!conversation || typeof conversation !== 'object' || !Array.isArray(conversation.captions)) {
+            return null;
+        }
+        return {
+            sessionId: typeof conversation.sessionId === 'string' ? conversation.sessionId : null,
+            targetLanguage: typeof conversation.targetLanguage === 'string' ? conversation.targetLanguage : null,
+            captions: conversation.captions
+                .filter((caption) => caption && typeof caption === 'object')
+                .slice(-40),
+        };
+    }
+    catch (error) {
+        console.warn('[tutor] Could not restore the current conversation:', error);
+        return null;
+    }
+}
+
 export function useTutor() {
     const ctx = useContext(TutorContext);
     if (!ctx) {
@@ -11,39 +40,47 @@ export function useTutor() {
     return ctx;
 }
 export function TutorProvider({ children }) {
+    const [storedConversation] = useState(readStoredConversation);
     const [isOpen, setIsOpen] = useState(false);
     const [activeTab, setActiveTab] = useState('voice');
     const [isConnected, setIsConnected] = useState(false);
     const [liveMode, setLiveMode] = useState('disconnected');
     const [isMicActive, setIsMicActive] = useState(false);
     const [isTutorSpeaking, setIsTutorSpeaking] = useState(false);
-    const [micRms, setMicRms] = useState(0);
     const [playbackRate, setPlaybackRateState] = useState(1.0);
-    const [captions, setCaptions] = useState([]);
+    const [captions, setCaptions] = useState(() => storedConversation?.captions || []);
     const [correctionCards, setCorrectionCards] = useState([]);
     const [dueWordsInjected, setDueWordsInjected] = useState([]);
     const [recentMemoryToast, setRecentMemoryToast] = useState(null);
     const [memoryVersion, setMemoryVersion] = useState(0);
     const [screenContext, setScreenContext] = useState('Learning Path');
     const [activeLessonId, setActiveLessonId] = useState(null);
-    const [targetLanguage, setTargetLanguageState] = useState('Spanish');
+    const [targetLanguage, setTargetLanguageState] = useState(() => storedConversation?.targetLanguage || 'Spanish');
     const [nativeLanguage, setNativeLanguage] = useState('English');
     const [focusTrack, setFocusTrack] = useState('Everyday Conversation & Travel');
     const [tutorName, setTutorName] = useState('Mateo');
     const [tutorPersonality, setTutorPersonality] = useState('warm_encouraging');
     const [correctionPreference, setCorrectionPreference] = useState('balanced');
-    const [shadowPhrase, setShadowPhrase] = useState('¿Me pones un café para llevar, por favor?');
+    const [shadowPhrase, setShadowPhrase] = useState(() => getClientLanguageMeta(storedConversation?.targetLanguage || 'Spanish').shadowDefault);
+    const targetLanguageRef = useRef(storedConversation?.targetLanguage || 'Spanish');
     const [sessionWords, setSessionWords] = useState([]);
     const [showSessionSummary, setShowSessionSummary] = useState(false);
     const [requestedTab, setRequestedTab] = useState(null);
-    const setTargetLanguage = useCallback((lang) => {
+    const setTargetLanguage = useCallback((lang, { preserveConversation = false } = {}) => {
+        if (targetLanguageRef.current === lang) {
+            return;
+        }
+        targetLanguageRef.current = lang;
+        sessionIdRef.current = `sk-${Date.now()}`;
         setTargetLanguageState(lang);
         setShadowPhrase(getClientLanguageMeta(lang).shadowDefault);
-        setCaptions([]);
-        setCorrectionCards([]);
-        setDueWordsInjected([]);
-        setSessionWords([]);
-        setShowSessionSummary(false);
+        if (!preserveConversation) {
+            setCaptions([]);
+            setCorrectionCards([]);
+            setDueWordsInjected([]);
+            setSessionWords([]);
+            setShowSessionSummary(false);
+        }
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
             wsRef.current.close();
             wsRef.current = null;
@@ -53,20 +90,37 @@ export function TutorProvider({ children }) {
     }, []);
     const wsRef = useRef(null);
     const audioRef = useRef(null);
-    const sessionIdRef = useRef(`sk-${Date.now()}`);
+    const sessionIdRef = useRef(storedConversation?.sessionId || `sk-${Date.now()}`);
     const tutorSpeakTimeoutRef = useRef(null);
-    const isTutorSpeakingRef = useRef(false);
+    const assistantTurnActiveRef = useRef(false);
+    const persistedConversationRef = useRef('');
     const bumpMemoryVersion = useCallback(() => {
         setMemoryVersion((v) => v + 1);
     }, []);
     useEffect(() => {
-        isTutorSpeakingRef.current = isTutorSpeaking;
-    }, [isTutorSpeaking]);
+        const persistedCaptions = captions.map(({ audioChunksBase64, ...caption }) => caption);
+        const snapshot = JSON.stringify({
+            sessionId: sessionIdRef.current,
+            targetLanguage,
+            captions: persistedCaptions,
+        });
+        if (snapshot === persistedConversationRef.current) {
+            return;
+        }
+        try {
+            window.sessionStorage.setItem(CURRENT_CONVERSATION_STORAGE_KEY, snapshot);
+            persistedConversationRef.current = snapshot;
+        }
+        catch (error) {
+            console.warn('[tutor] Could not save the current conversation:', error);
+        }
+    }, [captions, targetLanguage]);
     const setPlaybackRate = useCallback((rate) => {
         setPlaybackRateState(rate);
         audioRef.current?.setPlaybackRate(rate);
     }, []);
     const triggerBargeIn = useCallback(() => {
+        assistantTurnActiveRef.current = false;
         audioRef.current?.flushPlayback();
         setIsTutorSpeaking(false);
         if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -228,6 +282,7 @@ export function TutorProvider({ children }) {
                         resolve(msg.mode === 'gemini-live');
                         break;
                     case 'audio':
+                        assistantTurnActiveRef.current = true;
                         audioRef.current?.enqueuePcm24k(msg.data);
                         attachAudioToLatestTutorCaption(msg.data);
                         setIsTutorSpeaking(true);
@@ -247,10 +302,12 @@ export function TutorProvider({ children }) {
                         );
                         break;
                     case 'interrupted':
+                        assistantTurnActiveRef.current = false;
                         audioRef.current?.flushPlayback();
                         setIsTutorSpeaking(false);
                         break;
                     case 'turn_complete':
+                        assistantTurnActiveRef.current = false;
                         setIsTutorSpeaking(false);
                         break;
                     case 'memory_extracted': {
@@ -304,6 +361,7 @@ export function TutorProvider({ children }) {
         });
     }, [activeLessonId, addSessionWord, appendOrUpdateCaption, attachAudioToLatestTutorCaption, bumpMemoryVersion, liveMode, playbackRate, screenContext]);
     const disconnectLiveSession = useCallback(() => {
+        assistantTurnActiveRef.current = false;
         audioRef.current?.stopMicCapture();
         setIsMicActive(false);
         setIsTutorSpeaking(false);
@@ -349,14 +407,8 @@ export function TutorProvider({ children }) {
         if (!audioRef.current) {
             audioRef.current = new LiveAudioEngine();
         }
-        await audioRef.current.startMicCapture((b64, rms) => {
-            setMicRms(rms);
-            // Client-side barge-in: if user speaks above threshold while tutor audio plays, flush immediately
-            if (isTutorSpeakingRef.current && rms > 0.055) {
-                audioRef.current?.flushPlayback();
-                setIsTutorSpeaking(false);
-            }
-            if (wsRef.current?.readyState === WebSocket.OPEN) {
+        await audioRef.current.startMicCapture((b64) => {
+            if (!assistantTurnActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
                 wsRef.current.send(JSON.stringify({ type: 'audio', data: b64 }));
             }
         });
@@ -365,7 +417,6 @@ export function TutorProvider({ children }) {
     const stopMic = useCallback(() => {
         audioRef.current?.stopMicCapture();
         setIsMicActive(false);
-        setMicRms(0);
         if (wsRef.current?.readyState === WebSocket.OPEN) {
             wsRef.current.send(JSON.stringify({ type: 'audio_end' }));
         }
@@ -448,7 +499,6 @@ export function TutorProvider({ children }) {
             liveMode,
             isMicActive,
             isTutorSpeaking,
-            micRms,
             playbackRate,
             setPlaybackRate,
             captions,

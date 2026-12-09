@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import { v4 as uuidv4 } from 'uuid';
 import { config } from '../config.js';
 import { SEED_ERRORS, SEED_LESSONS, SEED_PROFILE, SEED_PROGRESS, SEED_USER_ID, SEED_VOCABULARY, } from './seedData.js';
+import { STARTER_CURRICULUMS, SUPPORTED_CURRICULUM_LANGUAGES } from './multiLangSeeds.js';
 import { scheduleReview } from '../services/srs.js';
 const CEFR_ORDER = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 function ratingForStatus(status) {
@@ -27,11 +28,13 @@ function createCurriculumLesson(input, sequenceNumber, status = 'upcoming') {
         id: uuidv4(),
         sequenceNumber,
         title: input.title,
+        cefrLevel: input.cefrLevel || null,
         description: input.description || '',
         learningObjectives: input.learningObjectives || [],
         vocabulary: input.vocabulary || [],
         grammarTargets: input.grammarTargets || [],
         conversationMilestones: input.conversationMilestones || [],
+        isBonus: Boolean(input.isBonus),
         status,
         completionScore: 0,
         startedAt: status === 'ongoing' ? now : null,
@@ -44,12 +47,14 @@ function mapCurriculumLessonRow(row) {
     return {
         id: String(row.id),
         sequenceNumber: Number(row.sequence_number),
+        cefrLevel: row.cefr_level || null,
         title: row.title,
         description: row.description,
         learningObjectives: row.learning_objectives || [],
         vocabulary: row.vocabulary || [],
         grammarTargets: row.grammar_targets || [],
         conversationMilestones: row.conversation_milestones || [],
+        isBonus: Boolean(row.is_bonus),
         status: row.status,
         completionScore: Number(row.completion_score),
         startedAt: row.started_at ? new Date(row.started_at).toISOString() : null,
@@ -69,6 +74,7 @@ function mapCurriculumRow(row, lessons = []) {
         status: row.status,
         topicLocked: Boolean(row.topic_locked),
         isBonus: Boolean(row.is_bonus),
+        isStarter: Boolean(row.is_starter),
         createdAt: new Date(row.created_at).toISOString(),
         updatedAt: new Date(row.updated_at).toISOString(),
         lessons,
@@ -97,7 +103,7 @@ function resolveVocabFields(input) {
         pronunciationAudioUrl: input.pronunciationAudioUrl || input.audioUrl || '',
         englishMeaning: input.englishMeaning || input.nativeTranslation,
         wordType: input.wordType || input.partOfSpeech,
-        exampleKorean: input.exampleKorean || (isKorean ? input.contextSentence : ''),
+        exampleTarget: input.exampleTarget || input.exampleKorean || (isKorean ? input.contextSentence : ''),
         exampleEnglish: input.exampleEnglish || '',
         status: input.status || 'learning',
         source: input.source ||
@@ -313,8 +319,62 @@ export class LocalFileStore {
         return (await this.listCurriculums(userId)).find((curriculum) => curriculum.id === curriculumId) || null;
     }
     async getActiveCurriculum(userId, targetLanguage) {
-        return (await this.listCurriculums(userId, targetLanguage))
-            .find((curriculum) => curriculum.status === 'active' && !curriculum.isBonus) || null;
+        const active = (await this.listCurriculums(userId, targetLanguage))
+            .filter((curriculum) => curriculum.status === 'active' && !curriculum.isBonus);
+        return active.find((curriculum) => !curriculum.isStarter) || active[0] || null;
+    }
+    async ensureStarterCurriculum(userId, targetLanguage) {
+        const starter = STARTER_CURRICULUMS[targetLanguage];
+        if (!starter)
+            throw new Error(`Unsupported starter curriculum language: ${targetLanguage}`);
+        const existing = this.data.curriculums.find((item) => item.userId === userId &&
+            item.targetLanguage === targetLanguage && item.isStarter);
+        if (existing)
+            return this.getCurriculum(userId, existing.id);
+        const now = new Date().toISOString();
+        const curriculum = {
+            id: uuidv4(),
+            userId,
+            targetLanguage,
+            interest: starter.interest,
+            title: starter.title,
+            cefrLevel: starter.cefrLevel,
+            status: 'active',
+            topicLocked: starter.topicLocked,
+            isBonus: false,
+            isStarter: true,
+            createdAt: now,
+            updatedAt: now,
+        };
+        this.data.curriculums.push(curriculum);
+        starter.lessons.forEach((lesson, index) => {
+            this.data.curriculumLessons.push({
+                ...createCurriculumLesson({ ...lesson, cefrLevel: lesson.cefrLevel || input.cefrLevel }, index + 1, index === 0 ? 'ongoing' : 'upcoming'),
+                curriculumId: curriculum.id,
+            });
+        });
+        for (const lesson of starter.lessons) {
+            for (const item of lesson.vocabulary) {
+                await this.upsertVocabulary({
+                    userId,
+                    wordOrPhrase: item.word,
+                    targetLanguage,
+                    romanization: item.romanization,
+                    pronunciationGuide: item.pronunciationGuide,
+                    phoneticNotes: item.phoneticNotes,
+                    ipa: item.ipa,
+                    nativeTranslation: item.meaning,
+                    englishMeaning: item.meaning,
+                    exampleTarget: item.exampleTarget,
+                    exampleEnglish: item.exampleEnglish,
+                    contextSentence: item.exampleTarget,
+                    sourceType: 'curriculum',
+                    status: 'learning',
+                });
+            }
+        }
+        this.persist();
+        return this.getCurriculum(userId, curriculum.id);
     }
     async createCurriculum(userId, input) {
         const now = new Date().toISOString();
@@ -322,7 +382,8 @@ export class LocalFileStore {
             for (const curriculum of this.data.curriculums) {
                 if (curriculum.userId === userId &&
                     curriculum.targetLanguage === input.targetLanguage &&
-                    curriculum.status === 'active') {
+                curriculum.status === 'active' &&
+                !curriculum.isStarter) {
                     curriculum.status = 'archived';
                     curriculum.updatedAt = now;
                 }
@@ -338,13 +399,14 @@ export class LocalFileStore {
             status: input.isBonus ? 'archived' : 'active',
             topicLocked: input.topicLocked !== false,
             isBonus: Boolean(input.isBonus),
+            isStarter: Boolean(input.isStarter),
             createdAt: now,
             updatedAt: now,
         };
         this.data.curriculums.push(curriculum);
         input.lessons.forEach((lesson, index) => {
             this.data.curriculumLessons.push({
-                ...createCurriculumLesson(lesson, index + 1, index === 0 ? 'ongoing' : 'upcoming'),
+                ...createCurriculumLesson({ ...lesson, cefrLevel: lesson.cefrLevel || input.cefrLevel }, index + 1, index === 0 ? 'ongoing' : 'upcoming'),
                 curriculumId: curriculum.id,
             });
         });
@@ -360,7 +422,7 @@ export class LocalFileStore {
         for (const lesson of lessonInputs) {
             sequenceNumber += 1;
             this.data.curriculumLessons.push({
-                ...createCurriculumLesson(lesson, sequenceNumber),
+                ...createCurriculumLesson({ ...lesson, isBonus: true }, sequenceNumber),
                 curriculumId,
             });
         }
@@ -525,13 +587,13 @@ export class LocalFileStore {
     async getDueVocabularyForReinforcement(userId, limit = 3, targetLanguage) {
         const all = await this.listVocabulary(userId, { targetLanguage });
         const now = Date.now();
-        // Always include difficult words + currently due learning words first
+        // Keep known words available in flashcards without resurfacing them in conversation.
         const difficult = all.filter((d) => d.status === 'difficult');
         const dueActive = all.filter((d) => d.status !== 'known' && d.status !== 'difficult' && new Date(d.nextReviewAt).getTime() <= now);
         const remainingActive = all.filter((d) => d.status !== 'known');
         const seen = new Set();
         const pool = [];
-        for (const list of [difficult, dueActive, remainingActive, all]) {
+        for (const list of [difficult, dueActive, remainingActive]) {
             for (const item of list) {
                 if (!seen.has(item.id)) {
                     pool.push(item);
@@ -562,11 +624,12 @@ export class LocalFileStore {
                 partOfSpeech: input.partOfSpeech || existing.partOfSpeech,
                 wordType: f.wordType || existing.wordType || existing.partOfSpeech,
                 contextSentence: input.contextSentence || existing.contextSentence,
-                exampleKorean: f.exampleKorean || existing.exampleKorean || '',
+                exampleTarget: f.exampleTarget || existing.exampleTarget || existing.exampleKorean || '',
+                exampleKorean: f.exampleTarget || existing.exampleKorean || '',
                 exampleEnglish: f.exampleEnglish || existing.exampleEnglish || '',
                 audioUrl: input.audioUrl || existing.audioUrl,
                 pronunciationAudioUrl: f.pronunciationAudioUrl || existing.pronunciationAudioUrl || existing.audioUrl,
-                status: input.status || existing.status || 'learning',
+                status: existing.status || input.status || 'learning',
                 source: input.source || existing.source || 'conversation_auto',
             };
             this.data.vocabulary[existingIdx] = updated;
@@ -589,7 +652,8 @@ export class LocalFileStore {
             partOfSpeech: input.partOfSpeech,
             wordType: f.wordType,
             contextSentence: input.contextSentence,
-            exampleKorean: f.exampleKorean,
+            exampleTarget: f.exampleTarget,
+            exampleKorean: f.exampleTarget,
             exampleEnglish: f.exampleEnglish,
             audioUrl: input.audioUrl || f.pronunciationAudioUrl || '',
             pronunciationAudioUrl: f.pronunciationAudioUrl,
@@ -794,10 +858,10 @@ export class PostgresStore {
             await this.pool.query(`INSERT INTO vocabulary_bank (
           id, user_id, session_id, word_or_phrase, korean_word, romanization, pronunciation_guide, phonetic_notes,
           target_language, native_translation, english_meaning, ipa,
-          part_of_speech, word_type, context_sentence, example_korean, example_english,
+          part_of_speech, word_type, context_sentence, example_korean, example_target, example_english,
           audio_url, pronunciation_audio_url, source_type, source, status, mastery_score,
           ease_factor, interval_days, reps, lapses, next_review_at, last_reviewed_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30)
         ON CONFLICT (user_id, word_or_phrase) DO NOTHING`, [
                 v.id,
                 v.userId,
@@ -815,6 +879,7 @@ export class PostgresStore {
                 v.wordType || v.partOfSpeech,
                 v.contextSentence,
                 v.exampleKorean || (v.targetLanguage === 'Korean' ? v.contextSentence : ''),
+                v.exampleTarget || v.exampleKorean || '',
                 v.exampleEnglish || '',
                 v.audioUrl,
                 v.pronunciationAudioUrl || v.audioUrl || '',
@@ -1019,8 +1084,91 @@ export class PostgresStore {
         return (await this.listCurriculums(userId)).find((curriculum) => curriculum.id === curriculumId) || null;
     }
     async getActiveCurriculum(userId, targetLanguage) {
-        return (await this.listCurriculums(userId, targetLanguage))
-            .find((curriculum) => curriculum.status === 'active' && !curriculum.isBonus) || null;
+        const active = (await this.listCurriculums(userId, targetLanguage))
+            .filter((curriculum) => curriculum.status === 'active' && !curriculum.isBonus);
+        return active.find((curriculum) => !curriculum.isStarter) || active[0] || null;
+    }
+    async ensureStarterCurriculum(userId, targetLanguage) {
+        const starter = STARTER_CURRICULUMS[targetLanguage];
+        if (!starter || !SUPPORTED_CURRICULUM_LANGUAGES.includes(targetLanguage))
+            throw new Error(`Unsupported starter curriculum language: ${targetLanguage}`);
+        const connection = await this.pool.connect();
+        let curriculumId;
+        let created = false;
+        try {
+            await connection.query('BEGIN');
+            const inserted = await connection.query(`INSERT INTO user_curriculums (
+              user_id, target_language, interest, title, cefr_level, topic_locked, is_bonus, is_starter, status
+            ) VALUES ($1,$2,$3,$4,$5,$6,FALSE,TRUE,'active')
+            ON CONFLICT (user_id, target_language) WHERE is_starter = TRUE DO NOTHING
+            RETURNING id`, [
+                userId,
+                targetLanguage,
+                starter.interest,
+                starter.title,
+                starter.cefrLevel,
+                starter.topicLocked,
+            ]);
+            if (inserted.rows.length > 0) {
+                curriculumId = inserted.rows[0].id;
+                created = true;
+                for (const [index, lesson] of starter.lessons.entries()) {
+                    await connection.query(`INSERT INTO curriculum_lessons (
+                curriculum_id, sequence_number, cefr_level, title, description, learning_objectives, vocabulary,
+                grammar_targets, conversation_milestones, status, started_at
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN $10 = 'ongoing' THEN NOW() ELSE NULL END)`, [
+                        curriculumId,
+                        index + 1,
+                        lesson.cefrLevel,
+                        lesson.title,
+                        lesson.description,
+                        JSON.stringify(lesson.learningObjectives),
+                        JSON.stringify(lesson.vocabulary),
+                        JSON.stringify(lesson.grammarTargets),
+                        JSON.stringify(lesson.conversationMilestones),
+                        index === 0 ? 'ongoing' : 'upcoming',
+                    ]);
+                }
+            }
+            else {
+                const existing = await connection.query(`SELECT id FROM user_curriculums
+           WHERE user_id = $1 AND target_language = $2 AND is_starter = TRUE`, [userId, targetLanguage]);
+                curriculumId = existing.rows[0]?.id;
+                if (!curriculumId)
+                    throw new Error(`Starter curriculum conflict without existing row for ${targetLanguage}`);
+            }
+            await connection.query('COMMIT');
+        }
+        catch (error) {
+            await connection.query('ROLLBACK');
+            throw error;
+        }
+        finally {
+            connection.release();
+        }
+        if (created) {
+            for (const lesson of starter.lessons) {
+                for (const item of lesson.vocabulary) {
+                    await this.upsertVocabulary({
+                        userId,
+                        wordOrPhrase: item.word,
+                        targetLanguage,
+                        romanization: item.romanization,
+                        pronunciationGuide: item.pronunciationGuide,
+                        phoneticNotes: item.phoneticNotes,
+                        ipa: item.ipa,
+                        nativeTranslation: item.meaning,
+                        englishMeaning: item.meaning,
+                        exampleTarget: item.exampleTarget,
+                        exampleEnglish: item.exampleEnglish,
+                        contextSentence: item.exampleTarget,
+                        sourceType: 'curriculum',
+                        status: 'learning',
+                    });
+                }
+            }
+        }
+        return this.getCurriculum(userId, curriculumId);
     }
     async createCurriculum(userId, input) {
         const connection = await this.pool.connect();
@@ -1028,14 +1176,15 @@ export class PostgresStore {
             await connection.query('BEGIN');
             if (!input.isBonus) {
                 await connection.query(`UPDATE user_curriculums SET status = 'archived', updated_at = NOW()
-           WHERE user_id = $1 AND target_language = $2 AND status = 'active'`, [
+           WHERE user_id = $1 AND target_language = $2 AND status = 'active'
+             AND is_starter = FALSE`, [
                     userId,
                     input.targetLanguage,
                 ]);
             }
             const result = await connection.query(`INSERT INTO user_curriculums (
-              user_id, target_language, interest, title, cefr_level, topic_locked, is_bonus, status
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [
+              user_id, target_language, interest, title, cefr_level, topic_locked, is_bonus, is_starter, status
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,FALSE,$8) RETURNING *`, [
                 userId,
                 input.targetLanguage,
                 input.interest,
@@ -1048,11 +1197,12 @@ export class PostgresStore {
             const curriculum = result.rows[0];
             for (const [index, lesson] of input.lessons.entries()) {
                 await connection.query(`INSERT INTO curriculum_lessons (
-            curriculum_id, sequence_number, title, description, learning_objectives, vocabulary,
-            grammar_targets, conversation_milestones, status, started_at
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $9 = 'ongoing' THEN NOW() ELSE NULL END)`, [
+            curriculum_id, sequence_number, cefr_level, title, description, learning_objectives, vocabulary,
+            grammar_targets, conversation_milestones, status, started_at, is_bonus
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN $10 = 'ongoing' THEN NOW() ELSE NULL END,$11)`, [
                     curriculum.id,
                     index + 1,
+                    lesson.cefrLevel || input.cefrLevel,
                     lesson.title,
                     lesson.description || '',
                     JSON.stringify(lesson.learningObjectives || []),
@@ -1060,6 +1210,7 @@ export class PostgresStore {
                     JSON.stringify(lesson.grammarTargets || []),
                     JSON.stringify(lesson.conversationMilestones || []),
                     index === 0 ? 'ongoing' : 'upcoming',
+                    Boolean(input.isBonus),
                 ]);
             }
             await connection.query('COMMIT');
@@ -1087,11 +1238,12 @@ export class PostgresStore {
             let nextSequence = Number(sequence.rows[0].max) + 1;
             for (const lesson of lessonInputs) {
                 await connection.query(`INSERT INTO curriculum_lessons (
-            curriculum_id, sequence_number, title, description, learning_objectives, vocabulary,
-            grammar_targets, conversation_milestones
-          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [
+            curriculum_id, sequence_number, cefr_level, title, description, learning_objectives, vocabulary,
+            grammar_targets, conversation_milestones, is_bonus
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE)`, [
                     curriculumId,
                     nextSequence++,
+                    lesson.cefrLevel,
                     lesson.title,
                     lesson.description || '',
                     JSON.stringify(lesson.learningObjectives || []),
@@ -1291,6 +1443,7 @@ export class PostgresStore {
         const partOfSpeech = String(r.part_of_speech);
         const contextSentence = String(r.context_sentence);
         const audioUrl = String(r.audio_url || '');
+        const exampleTarget = String(r.example_target || r.example_korean || '');
         return {
             id: String(r.id),
             userId: String(r.user_id),
@@ -1309,7 +1462,8 @@ export class PostgresStore {
             partOfSpeech,
             wordType: String(r.word_type || partOfSpeech),
             contextSentence,
-            exampleKorean: String(r.example_korean || ''),
+            exampleTarget,
+            exampleKorean: exampleTarget,
             exampleEnglish: String(r.example_english || ''),
             audioUrl,
             pronunciationAudioUrl: String(r.pronunciation_audio_url || audioUrl),
@@ -1355,12 +1509,13 @@ export class PostgresStore {
     async getDueVocabularyForReinforcement(userId, limit = 3, targetLanguage) {
         const all = await this.listVocabulary(userId, { targetLanguage });
         const now = Date.now();
+        // Keep known words available in flashcards without resurfacing them in conversation.
         const difficult = all.filter((d) => d.status === 'difficult');
         const dueActive = all.filter((d) => d.status !== 'known' && d.status !== 'difficult' && new Date(d.nextReviewAt).getTime() <= now);
         const remainingActive = all.filter((d) => d.status !== 'known');
         const seen = new Set();
         const pool = [];
-        for (const list of [difficult, dueActive, remainingActive, all]) {
+        for (const list of [difficult, dueActive, remainingActive]) {
             for (const item of list) {
                 if (!seen.has(item.id)) {
                     pool.push(item);
@@ -1378,9 +1533,9 @@ export class PostgresStore {
         const res = await this.pool.query(`INSERT INTO vocabulary_bank (
         user_id, session_id, word_or_phrase, korean_word, romanization, pronunciation_guide, phonetic_notes,
         target_language, native_translation, english_meaning, ipa,
-        part_of_speech, word_type, context_sentence, example_korean, example_english,
+        part_of_speech, word_type, context_sentence, example_korean, example_target, example_english,
         audio_url, pronunciation_audio_url, source_type, source, status, embedding
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::vector)
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23::vector)
       ON CONFLICT (user_id, word_or_phrase) DO UPDATE SET
         session_id = COALESCE(EXCLUDED.session_id, vocabulary_bank.session_id),
         korean_word = COALESCE(NULLIF(EXCLUDED.korean_word, ''), vocabulary_bank.korean_word),
@@ -1394,6 +1549,7 @@ export class PostgresStore {
         word_type = COALESCE(NULLIF(EXCLUDED.word_type, ''), vocabulary_bank.word_type),
         context_sentence = COALESCE(NULLIF(EXCLUDED.context_sentence, ''), vocabulary_bank.context_sentence),
         example_korean = COALESCE(NULLIF(EXCLUDED.example_korean, ''), vocabulary_bank.example_korean),
+        example_target = COALESCE(NULLIF(EXCLUDED.example_target, ''), vocabulary_bank.example_target),
         example_english = COALESCE(NULLIF(EXCLUDED.example_english, ''), vocabulary_bank.example_english),
         audio_url = COALESCE(NULLIF(EXCLUDED.audio_url, ''), vocabulary_bank.audio_url),
         pronunciation_audio_url = COALESCE(NULLIF(EXCLUDED.pronunciation_audio_url, ''), vocabulary_bank.pronunciation_audio_url),
@@ -1413,7 +1569,8 @@ export class PostgresStore {
             input.partOfSpeech,
             f.wordType,
             input.contextSentence,
-            f.exampleKorean,
+            f.exampleTarget,
+            f.exampleTarget,
             f.exampleEnglish,
             input.audioUrl || f.pronunciationAudioUrl || '',
             f.pronunciationAudioUrl,
