@@ -38,6 +38,10 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ score }),
     }),
+    getLessonPdfUrl: (lessonId, { inline = false } = {}) =>
+        `${API_BASE}/api/lessons/${encodeURIComponent(lessonId)}/pdf${inline ? '?inline=1' : ''}`,
+    getCurriculumLessonPdfUrl: (curriculumId, lessonId, { inline = false } = {}) =>
+        `${API_BASE}/api/curriculums/${encodeURIComponent(curriculumId)}/lessons/${encodeURIComponent(lessonId)}/pdf${inline ? '?inline=1' : ''}`,
     getCurriculums: (language) => request(`/api/curriculums?lang=${encodeURIComponent(language)}`),
     generateCurriculum: (interest, isBonus = false) => request('/api/curriculums/generate', {
         method: 'POST',

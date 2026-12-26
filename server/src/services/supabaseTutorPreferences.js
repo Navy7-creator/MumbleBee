@@ -65,36 +65,50 @@ export const supabaseTutorPreferences = {
         assertConfiguredOrAbsent();
         if (!config.supabaseUrl && !config.supabaseServiceRoleKey)
             return null;
-        const query = new URLSearchParams({
-            user_id: `eq.${userId}`,
-            select: 'target_language,focus_track,tutor_name,tutor_personality,speaking_pace,correction_preference,onboarding_complete',
-            limit: '1',
-        });
-        const response = await requestSupabase(`learner_tutor_preferences?${query}`);
-        if (response.status === 404)
-            return null;
-        if (!response.ok) {
-            throw new Error(`Supabase preference read failed (HTTP ${response.status}).`);
+        try {
+            const query = new URLSearchParams({
+                user_id: `eq.${userId}`,
+                select: 'target_language,focus_track,tutor_name,tutor_personality,speaking_pace,correction_preference,onboarding_complete',
+                limit: '1',
+            });
+            const response = await requestSupabase(`learner_tutor_preferences?${query}`);
+            if (response.status === 404)
+                return null;
+            if (!response.ok) {
+                console.warn(`[server] Supabase preference read failed (HTTP ${response.status}); using local profile.`);
+                return null;
+            }
+            const rows = (await response.json());
+            return rows.length > 0 ? asPreferences(rows[0]) : null;
         }
-        const rows = (await response.json());
-        return rows.length > 0 ? asPreferences(rows[0]) : null;
+        catch (error) {
+            console.warn('[server] Supabase preference read unavailable; using local profile.', error?.message || error);
+            return null;
+        }
     },
     async upsert(userId, preferences) {
-        const response = await requestSupabase('learner_tutor_preferences?on_conflict=user_id', {
-            method: 'POST',
-            headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-            body: JSON.stringify({
-                user_id: userId,
-                ...toDatabaseRow(preferences),
-                updated_at: new Date().toISOString(),
-            }),
-        });
-        if (response.status === 404)
-            return false;
-        if (!response.ok) {
-            throw new Error(`Supabase preference write failed (HTTP ${response.status}).`);
+        try {
+            const response = await requestSupabase('learner_tutor_preferences?on_conflict=user_id', {
+                method: 'POST',
+                headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+                body: JSON.stringify({
+                    user_id: userId,
+                    ...toDatabaseRow(preferences),
+                    updated_at: new Date().toISOString(),
+                }),
+            });
+            if (response.status === 404)
+                return false;
+            if (!response.ok) {
+                console.warn(`[server] Supabase preference write failed (HTTP ${response.status}); using local profile.`);
+                return false;
+            }
+            return true;
         }
-        return true;
+        catch (error) {
+            console.warn('[server] Supabase preference write unavailable; using local profile.', error?.message || error);
+            return false;
+        }
     },
 };
 export async function getProfileWithTutorPreferences(store, userId) {

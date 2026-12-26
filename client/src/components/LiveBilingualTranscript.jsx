@@ -23,6 +23,7 @@ export function LiveBilingualTranscript({
   isWordInSession,
 }) {
   const containerRef = useRef(null);
+  const transcriptScrollRef = useRef(null);
   const endRef = useRef(null);
   const captionElementsRef = useRef(new Map());
   const splittersRef = useRef([]);
@@ -32,6 +33,7 @@ export function LiveBilingualTranscript({
   const [translationMode, setTranslationMode] = useState('show');
   const [showPronunciation, setShowPronunciation] = useState(true);
   const [revealedIds, setRevealedIds] = useState({});
+  const [userScrolledAway, setUserScrolledAway] = useState(false);
 
   // Popover state
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -43,8 +45,18 @@ export function LiveBilingualTranscript({
   const [containerRect, setContainerRect] = useState(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [captions]);
+    if (userScrolledAway) return;
+    const scroller = transcriptScrollRef.current;
+    if (!scroller) return;
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
+  }, [captions, userScrolledAway]);
+
+  const handleTranscriptScroll = () => {
+    const scroller = transcriptScrollRef.current;
+    if (!scroller) return;
+    const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    setUserScrolledAway(distanceFromBottom > 80);
+  };
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -178,7 +190,12 @@ export function LiveBilingualTranscript({
       </details>
 
       {/* Live Bilingual Transcript Stream */}
-      <div className="flex-1 space-y-3.5 overflow-y-auto p-3.5">
+      <div
+        ref={transcriptScrollRef}
+        onScroll={handleTranscriptScroll}
+        className="flex-1 space-y-3.5 overflow-y-auto p-3.5"
+        aria-label="Live bilingual conversation transcript"
+      >
         {captions.length === 0 && (
           <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 p-4 text-xs text-slate-600">
             <p className="font-semibold text-slate-800">

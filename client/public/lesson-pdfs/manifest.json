@@ -1,0 +1,366 @@
+{
+  "generatedAt": "2026-12-26T08:46:10.946Z",
+  "totalLessons": 36,
+  "lessons": [
+    {
+      "id": "ko-a1-starter-1",
+      "targetLanguage": "Korean",
+      "cefrLevel": "A1",
+      "unitNumber": 1,
+      "title": "Seoul Cafe and Street Food",
+      "url": "/lesson-pdfs/ko-a1-starter-1.pdf",
+      "downloadFilename": "mumblebee-korean-a1-unit-1-seoul-cafe-and-street-food.pdf",
+      "sizeBytes": 94897
+    },
+    {
+      "id": "ko-a1-starter-2",
+      "targetLanguage": "Korean",
+      "cefrLevel": "A1",
+      "unitNumber": 2,
+      "title": "Subway, Directions and Meeting Friends",
+      "url": "/lesson-pdfs/ko-a1-starter-2.pdf",
+      "downloadFilename": "mumblebee-korean-a1-unit-2-subway-directions-and-meeting-friends.pdf",
+      "sizeBytes": 96630
+    },
+    {
+      "id": "ko-a2-starter-3",
+      "targetLanguage": "Korean",
+      "cefrLevel": "A2",
+      "unitNumber": 3,
+      "title": "K-Pop and Music Fan Culture",
+      "url": "/lesson-pdfs/ko-a2-starter-3.pdf",
+      "downloadFilename": "mumblebee-korean-a2-unit-3-k-pop-and-music-fan-culture.pdf",
+      "sizeBytes": 100317
+    },
+    {
+      "id": "ko-a2-starter-4",
+      "targetLanguage": "Korean",
+      "cefrLevel": "A2",
+      "unitNumber": 4,
+      "title": "K-Drama Feelings and Reactions",
+      "url": "/lesson-pdfs/ko-a2-starter-4.pdf",
+      "downloadFilename": "mumblebee-korean-a2-unit-4-k-drama-feelings-and-reactions.pdf",
+      "sizeBytes": 100735
+    },
+    {
+      "id": "ko-b1-starter-5",
+      "targetLanguage": "Korean",
+      "cefrLevel": "B1",
+      "unitNumber": 5,
+      "title": "Variety Show Banter and Casual Speech",
+      "url": "/lesson-pdfs/ko-b1-starter-5.pdf",
+      "downloadFilename": "mumblebee-korean-b1-unit-5-variety-show-banter-and-casual-speech.pdf",
+      "sizeBytes": 102586
+    },
+    {
+      "id": "ko-b2-starter-6",
+      "targetLanguage": "Korean",
+      "cefrLevel": "B2",
+      "unitNumber": 6,
+      "title": "Storytelling, Nuance and Cultural Idioms",
+      "url": "/lesson-pdfs/ko-b2-starter-6.pdf",
+      "downloadFilename": "mumblebee-korean-b2-unit-6-storytelling-nuance-and-cultural-idioms.pdf",
+      "sizeBytes": 104373
+    },
+    {
+      "id": "ja-a1-starter-1",
+      "targetLanguage": "Japanese",
+      "cefrLevel": "A1",
+      "unitNumber": 1,
+      "title": "Konbini, Ramen Shop and Cafe",
+      "url": "/lesson-pdfs/ja-a1-starter-1.pdf",
+      "downloadFilename": "mumblebee-japanese-a1-unit-1-konbini-ramen-shop-and-cafe.pdf",
+      "sizeBytes": 107435
+    },
+    {
+      "id": "ja-a1-starter-2",
+      "targetLanguage": "Japanese",
+      "cefrLevel": "A1",
+      "unitNumber": 2,
+      "title": "Tokyo Trains and Neighborhoods",
+      "url": "/lesson-pdfs/ja-a1-starter-2.pdf",
+      "downloadFilename": "mumblebee-japanese-a1-unit-2-tokyo-trains-and-neighborhoods.pdf",
+      "sizeBytes": 108883
+    },
+    {
+      "id": "ja-a2-starter-3",
+      "targetLanguage": "Japanese",
+      "cefrLevel": "A2",
+      "unitNumber": 3,
+      "title": "Anime and Manga Slice-of-Life Banter",
+      "url": "/lesson-pdfs/ja-a2-starter-3.pdf",
+      "downloadFilename": "mumblebee-japanese-a2-unit-3-anime-and-manga-slice-of-life-banter.pdf",
+      "sizeBytes": 112730
+    },
+    {
+      "id": "ja-a2-starter-4",
+      "targetLanguage": "Japanese",
+      "cefrLevel": "A2",
+      "unitNumber": 4,
+      "title": "J-Pop, Gaming and Favorites",
+      "url": "/lesson-pdfs/ja-a2-starter-4.pdf",
+      "downloadFilename": "mumblebee-japanese-a2-unit-4-j-pop-gaming-and-favorites.pdf",
+      "sizeBytes": 114484
+    },
+    {
+      "id": "ja-b1-starter-5",
+      "targetLanguage": "Japanese",
+      "cefrLevel": "B1",
+      "unitNumber": 5,
+      "title": "J-Drama Conversations and Everyday Nuance",
+      "url": "/lesson-pdfs/ja-b1-starter-5.pdf",
+      "downloadFilename": "mumblebee-japanese-b1-unit-5-j-drama-conversations-and-everyday-nuance.pdf",
+      "sizeBytes": 115754
+    },
+    {
+      "id": "ja-b2-starter-6",
+      "targetLanguage": "Japanese",
+      "cefrLevel": "B2",
+      "unitNumber": 6,
+      "title": "Fantasy Tropes, Keigo and Storytelling",
+      "url": "/lesson-pdfs/ja-b2-starter-6.pdf",
+      "downloadFilename": "mumblebee-japanese-b2-unit-6-fantasy-tropes-keigo-and-storytelling.pdf",
+      "sizeBytes": 120196
+    },
+    {
+      "id": "zh-a1-starter-1",
+      "targetLanguage": "Mandarin",
+      "cefrLevel": "A1",
+      "unitNumber": 1,
+      "title": "Bubble Tea and Night Market Ordering",
+      "url": "/lesson-pdfs/zh-a1-starter-1.pdf",
+      "downloadFilename": "mumblebee-mandarin-a1-unit-1-bubble-tea-and-night-market-ordering.pdf",
+      "sizeBytes": 111228
+    },
+    {
+      "id": "zh-a1-starter-2",
+      "targetLanguage": "Mandarin",
+      "cefrLevel": "A1",
+      "unitNumber": 2,
+      "title": "Getting Around and Making Friends",
+      "url": "/lesson-pdfs/zh-a1-starter-2.pdf",
+      "downloadFilename": "mumblebee-mandarin-a1-unit-2-getting-around-and-making-friends.pdf",
+      "sizeBytes": 107803
+    },
+    {
+      "id": "zh-a2-starter-3",
+      "targetLanguage": "Mandarin",
+      "cefrLevel": "A2",
+      "unitNumber": 3,
+      "title": "C-Drama Rom-Com and Youth Banter",
+      "url": "/lesson-pdfs/zh-a2-starter-3.pdf",
+      "downloadFilename": "mumblebee-mandarin-a2-unit-3-c-drama-rom-com-and-youth-banter.pdf",
+      "sizeBytes": 117264
+    },
+    {
+      "id": "zh-a2-starter-4",
+      "targetLanguage": "Mandarin",
+      "cefrLevel": "A2",
+      "unitNumber": 4,
+      "title": "Mandopop, C-Pop and Donghua",
+      "url": "/lesson-pdfs/zh-a2-starter-4.pdf",
+      "downloadFilename": "mumblebee-mandarin-a2-unit-4-mandopop-c-pop-and-donghua.pdf",
+      "sizeBytes": 114830
+    },
+    {
+      "id": "zh-b1-starter-5",
+      "targetLanguage": "Mandarin",
+      "cefrLevel": "B1",
+      "unitNumber": 5,
+      "title": "Historical and Xianxia Drama Expressions",
+      "url": "/lesson-pdfs/zh-b1-starter-5.pdf",
+      "downloadFilename": "mumblebee-mandarin-b1-unit-5-historical-and-xianxia-drama-expressions.pdf",
+      "sizeBytes": 118735
+    },
+    {
+      "id": "zh-b2-starter-6",
+      "targetLanguage": "Mandarin",
+      "cefrLevel": "B2",
+      "unitNumber": 6,
+      "title": "Deep Opinions, Internet Slang and Nuance",
+      "url": "/lesson-pdfs/zh-b2-starter-6.pdf",
+      "downloadFilename": "mumblebee-mandarin-b2-unit-6-deep-opinions-internet-slang-and-nuance.pdf",
+      "sizeBytes": 126741
+    },
+    {
+      "id": "th-a1-starter-1",
+      "targetLanguage": "Thai",
+      "cefrLevel": "A1",
+      "unitNumber": 1,
+      "title": "Street Food, Night Markets and Cafe Hopping",
+      "url": "/lesson-pdfs/th-a1-starter-1.pdf",
+      "downloadFilename": "mumblebee-thai-a1-unit-1-street-food-night-markets-and-cafe-hopping.pdf",
+      "sizeBytes": 98624
+    },
+    {
+      "id": "th-a1-starter-2",
+      "targetLanguage": "Thai",
+      "cefrLevel": "A1",
+      "unitNumber": 2,
+      "title": "Bangkok BTS, Tuk-Tuks and Introductions",
+      "url": "/lesson-pdfs/th-a1-starter-2.pdf",
+      "downloadFilename": "mumblebee-thai-a1-unit-2-bangkok-bts-tuk-tuks-and-introductions.pdf",
+      "sizeBytes": 97158
+    },
+    {
+      "id": "th-a2-starter-3",
+      "targetLanguage": "Thai",
+      "cefrLevel": "A2",
+      "unitNumber": 3,
+      "title": "Thai BL and GL Drama Banter",
+      "url": "/lesson-pdfs/th-a2-starter-3.pdf",
+      "downloadFilename": "mumblebee-thai-a2-unit-3-thai-bl-and-gl-drama-banter.pdf",
+      "sizeBytes": 95926
+    },
+    {
+      "id": "th-a2-starter-4",
+      "targetLanguage": "Thai",
+      "cefrLevel": "A2",
+      "unitNumber": 4,
+      "title": "T-Pop, Variety Shows and Fan Meets",
+      "url": "/lesson-pdfs/th-a2-starter-4.pdf",
+      "downloadFilename": "mumblebee-thai-a2-unit-4-t-pop-variety-shows-and-fan-meets.pdf",
+      "sizeBytes": 98059
+    },
+    {
+      "id": "th-b1-starter-5",
+      "targetLanguage": "Thai",
+      "cefrLevel": "B1",
+      "unitNumber": 5,
+      "title": "Confessions, Promises and Everyday Casual Thai",
+      "url": "/lesson-pdfs/th-b1-starter-5.pdf",
+      "downloadFilename": "mumblebee-thai-b1-unit-5-confessions-promises-and-everyday-casual-thai.pdf",
+      "sizeBytes": 96986
+    },
+    {
+      "id": "th-b2-starter-6",
+      "targetLanguage": "Thai",
+      "cefrLevel": "B2",
+      "unitNumber": 6,
+      "title": "Thai Culture, Storytelling and Nuanced Idioms",
+      "url": "/lesson-pdfs/th-b2-starter-6.pdf",
+      "downloadFilename": "mumblebee-thai-b2-unit-6-thai-culture-storytelling-and-nuanced-idioms.pdf",
+      "sizeBytes": 99746
+    },
+    {
+      "id": "es-a1-starter-1",
+      "targetLanguage": "Spanish",
+      "cefrLevel": "A1",
+      "unitNumber": 1,
+      "title": "Tapas Bar, Taqueria and Cafe",
+      "url": "/lesson-pdfs/es-a1-starter-1.pdf",
+      "downloadFilename": "mumblebee-spanish-a1-unit-1-tapas-bar-taqueria-and-cafe.pdf",
+      "sizeBytes": 104277
+    },
+    {
+      "id": "es-a1-starter-2",
+      "targetLanguage": "Spanish",
+      "cefrLevel": "A1",
+      "unitNumber": 2,
+      "title": "City Navigation and New Friends",
+      "url": "/lesson-pdfs/es-a1-starter-2.pdf",
+      "downloadFilename": "mumblebee-spanish-a1-unit-2-city-navigation-and-new-friends.pdf",
+      "sizeBytes": 105661
+    },
+    {
+      "id": "es-a2-starter-3",
+      "targetLanguage": "Spanish",
+      "cefrLevel": "A2",
+      "unitNumber": 3,
+      "title": "Latin Music and Concert Culture",
+      "url": "/lesson-pdfs/es-a2-starter-3.pdf",
+      "downloadFilename": "mumblebee-spanish-a2-unit-3-latin-music-and-concert-culture.pdf",
+      "sizeBytes": 104547
+    },
+    {
+      "id": "es-a2-starter-4",
+      "targetLanguage": "Spanish",
+      "cefrLevel": "A2",
+      "unitNumber": 4,
+      "title": "Spanish-Language Series and Telenovela Drama",
+      "url": "/lesson-pdfs/es-a2-starter-4.pdf",
+      "downloadFilename": "mumblebee-spanish-a2-unit-4-spanish-language-series-and-telenovela-drama.pdf",
+      "sizeBytes": 103486
+    },
+    {
+      "id": "es-b1-starter-5",
+      "targetLanguage": "Spanish",
+      "cefrLevel": "B1",
+      "unitNumber": 5,
+      "title": "Travel Stories and Subjunctive Basics",
+      "url": "/lesson-pdfs/es-b1-starter-5.pdf",
+      "downloadFilename": "mumblebee-spanish-b1-unit-5-travel-stories-and-subjunctive-basics.pdf",
+      "sizeBytes": 107111
+    },
+    {
+      "id": "es-b2-starter-6",
+      "targetLanguage": "Spanish",
+      "cefrLevel": "B2",
+      "unitNumber": 6,
+      "title": "Regional Slang, Idioms and Debate",
+      "url": "/lesson-pdfs/es-b2-starter-6.pdf",
+      "downloadFilename": "mumblebee-spanish-b2-unit-6-regional-slang-idioms-and-debate.pdf",
+      "sizeBytes": 107288
+    },
+    {
+      "id": "fr-a1-starter-1",
+      "targetLanguage": "French",
+      "cefrLevel": "A1",
+      "unitNumber": 1,
+      "title": "Parisian Cafe, Boulangerie and Bistro",
+      "url": "/lesson-pdfs/fr-a1-starter-1.pdf",
+      "downloadFilename": "mumblebee-french-a1-unit-1-parisian-cafe-boulangerie-and-bistro.pdf",
+      "sizeBytes": 108287
+    },
+    {
+      "id": "fr-a1-starter-2",
+      "targetLanguage": "French",
+      "cefrLevel": "A1",
+      "unitNumber": 2,
+      "title": "Getting Around Paris and Introductions",
+      "url": "/lesson-pdfs/fr-a1-starter-2.pdf",
+      "downloadFilename": "mumblebee-french-a1-unit-2-getting-around-paris-and-introductions.pdf",
+      "sizeBytes": 104330
+    },
+    {
+      "id": "fr-a2-starter-3",
+      "targetLanguage": "French",
+      "cefrLevel": "A2",
+      "unitNumber": 3,
+      "title": "French Cinema and Series Dialogues",
+      "url": "/lesson-pdfs/fr-a2-starter-3.pdf",
+      "downloadFilename": "mumblebee-french-a2-unit-3-french-cinema-and-series-dialogues.pdf",
+      "sizeBytes": 105970
+    },
+    {
+      "id": "fr-a2-starter-4",
+      "targetLanguage": "French",
+      "cefrLevel": "A2",
+      "unitNumber": 4,
+      "title": "Chanson, French Pop and Rap",
+      "url": "/lesson-pdfs/fr-a2-starter-4.pdf",
+      "downloadFilename": "mumblebee-french-a2-unit-4-chanson-french-pop-and-rap.pdf",
+      "sizeBytes": 104146
+    },
+    {
+      "id": "fr-b1-starter-5",
+      "targetLanguage": "French",
+      "cefrLevel": "B1",
+      "unitNumber": 5,
+      "title": "Fashion, Art, Food and Opinions",
+      "url": "/lesson-pdfs/fr-b1-starter-5.pdf",
+      "downloadFilename": "mumblebee-french-b1-unit-5-fashion-art-food-and-opinions.pdf",
+      "sizeBytes": 103421
+    },
+    {
+      "id": "fr-b2-starter-6",
+      "targetLanguage": "French",
+      "cefrLevel": "B2",
+      "unitNumber": 6,
+      "title": "Literature, Cultural Nuance and Idiomatic French",
+      "url": "/lesson-pdfs/fr-b2-starter-6.pdf",
+      "downloadFilename": "mumblebee-french-b2-unit-6-literature-cultural-nuance-and-idiomatic-french.pdf",
+      "sizeBytes": 107992
+    }
+  ]
+}

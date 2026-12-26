@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, BookOpen, CheckCircle2, Clock, Download, Gauge, Globe2, Mic, Sparkles, Trash2, Volume2, } from 'lucide-react';
+import { Award, BookOpen, CheckCircle2, Clock, Download, FileDown, Gauge, Globe2, Mic, Sparkles, Trash2, Volume2, } from 'lucide-react';
 import { api } from '@/lib/api';
 import { speakPhrase } from '@/lib/audioEngine';
 import { getClientLanguageMeta } from '@/lib/languages';
@@ -187,6 +187,17 @@ export function LearnPathView({ currentLevel, onLevelUpdated, }) {
                   </div>
                   <div className="flex items-center gap-1.5">
                     {completed && <CheckCircle2 className="h-4 w-4 text-emerald-600"/>}
+                    <a
+                      href={api.getLessonPdfUrl(lesson.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Download lesson PDF"
+                      aria-label={`Download PDF for ${lesson.title}`}
+                      className="rounded-full bg-amber-50 p-1.5 text-amber-800 transition hover:bg-amber-100"
+                    >
+                      <FileDown className="h-3.5 w-3.5"/>
+                    </a>
                     <button type="button" onClick={(e) => {
                     e.stopPropagation();
                     void toggleOfflineDeck(lesson);
@@ -217,12 +228,23 @@ export function LearnPathView({ currentLevel, onLevelUpdated, }) {
                 <h2 className="mt-1 text-xl font-bold text-slate-900">{selectedLesson.title}</h2>
                 <p className="mt-1 text-sm text-slate-600">{selectedLesson.description}</p>
               </div>
-              <button type="button" onClick={() => setSlowMode((s) => !s)} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ${slowMode
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={api.getLessonPdfUrl(selectedLesson.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-950 ring-1 ring-amber-300 transition hover:bg-amber-200"
+                >
+                  <FileDown className="h-3.5 w-3.5"/>
+                  Lesson PDF
+                </a>
+                <button type="button" onClick={() => setSlowMode((s) => !s)} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ${slowMode
                 ? 'bg-amber-100 text-amber-900 ring-amber-300'
                 : 'bg-slate-50 text-slate-700 ring-slate-200'}`}>
-                <Gauge className="h-3.5 w-3.5"/>
-                Audio: {slowMode ? '0.75x Slow' : '1.0x Normal'}
-              </button>
+                  <Gauge className="h-3.5 w-3.5"/>
+                  Audio: {slowMode ? '0.75x Slow' : '1.0x Normal'}
+                </button>
+              </div>
             </div>
 
             {/* Grammar & Cultural Notes */}

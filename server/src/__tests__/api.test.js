@@ -69,6 +69,11 @@ describe('MumbleBee REST API Integration (In-Process)', () => {
         if (fs.existsSync(dbFile))
             fs.unlinkSync(dbFile);
     });
+    it('serves the profile when optional Supabase preferences are unavailable', async () => {
+        const profile = await invokeApp(app, 'GET', '/api/profile');
+        expect(profile.status).toBe(200);
+        expect(profile.json.targetLanguage).toBeTruthy();
+    });
     it('serves health, seeded A1-A2 lessons, and SRS vocabulary review cycle', async () => {
         const health = await invokeApp(app, 'GET', '/api/health');
         expect(health.status).toBe(200);

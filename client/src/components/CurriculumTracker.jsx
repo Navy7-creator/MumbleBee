@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, LoaderCircle, Plus, SkipForward, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, FileDown, LoaderCircle, Plus, SkipForward, Sparkles } from 'lucide-react';
 import { api } from '@/lib/api';
 
 const INTEREST_SUGGESTIONS = {
@@ -188,7 +188,15 @@ export function CurriculumTracker({ language, onResume }) {
                     <p className="mt-1 text-sm text-stone-600">{lesson.description}</p>
                     {!!lesson.learningObjectives?.length && <p className="mt-2 text-xs text-stone-500">Goal: {lesson.learningObjectives.join(' · ')}</p>}
                   </div>
-                  <div className="flex shrink-0 gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <a
+                      href={api.getCurriculumLessonPdfUrl(selected.id, lesson.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-50"
+                    >
+                      <FileDown className="h-3.5 w-3.5" /> PDF
+                    </a>
                     {lesson.status !== 'completed' && lesson.status !== 'skipped' && (
                       <>
                         <button type="button" disabled={saving} onClick={() => void updateLesson(lesson, 'skipped')} className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600"><SkipForward className="h-3.5 w-3.5" /> Skip topic (already know)</button>

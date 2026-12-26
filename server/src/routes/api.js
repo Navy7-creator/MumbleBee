@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { Router } from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
@@ -8,6 +9,14 @@ import { processTurnMemoryAsync } from '../services/extractor.js';
 import { generateWithFallback } from '../services/geminiFallback.js';
 import { generateSpeechWav, generateTextEmbedding, getGeminiClient, isGeminiConfigured, } from '../services/geminiClient.js';
 import { createInterestCurriculum, CURRICULUM_INTERACTION_TOOL, generateInterestCurriculum, syncCurriculumVocabulary } from '../services/curriculumGenerator.js';
+import {
+    buildLessonPdfFilename,
+    enrichCurriculumLesson,
+    findPreGeneratedLessonPdfPath,
+    findStarterLessonById,
+    renderHtmlToPdfBuffer,
+    renderLessonHtml,
+} from '../services/lessonPdf.js';
 import { SUPPORTED_CURRICULUM_LANGUAGES } from '../db/multiLangSeeds.js';
 import { previewIntervals } from '../services/srs.js';
 import { translateTranscriptText } from '../services/translator.js';
@@ -17,6 +26,39 @@ import { getProfileWithTutorPreferences, supabaseTutorPreferences, } from '../se
 export function createApiRouter(store, sessionMemory) {
     const router = Router();
     const getUserId = (req) => (typeof req.headers['x-user-id'] === 'string' && req.headers['x-user-id']) || config.defaultUserId;
+    const sendLessonPdf = (req, res, lessonData, preGeneratedId) => {
+        const inline = req.query.inline === '1' || req.query.inline === 'true';
+        const disposition = inline ? 'inline' : 'attachment';
+        const filename = buildLessonPdfFilename(lessonData.targetLanguage, lessonData);
+        const preGeneratedPath = findPreGeneratedLessonPdfPath(preGeneratedId);
+        if (preGeneratedPath) {
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
+            res.send(fs.readFileSync(preGeneratedPath));
+            return;
+        }
+        const pdfHtml = renderLessonHtml(lessonData, {
+            targetLanguage: lessonData.targetLanguage,
+            curriculumTitle: lessonData.curriculumTitle,
+            interest: lessonData.interest,
+            includePrintToolbar: false,
+        });
+        const pdfBuffer = renderHtmlToPdfBuffer(pdfHtml);
+        if (pdfBuffer) {
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
+            res.send(pdfBuffer);
+            return;
+        }
+        const printableHtml = renderLessonHtml(lessonData, {
+            targetLanguage: lessonData.targetLanguage,
+            curriculumTitle: lessonData.curriculumTitle,
+            interest: lessonData.interest,
+            includePrintToolbar: true,
+        });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(printableHtml);
+    };
     router.get('/health', (_req, res) => {
         res.json({
             ok: true,
@@ -115,6 +157,23 @@ export function createApiRouter(store, sessionMemory) {
                 return;
             }
             res.json(lesson);
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.get('/lessons/:id/pdf', async (req, res, next) => {
+        try {
+            const lesson = await store.getLesson(req.params.id);
+            if (!lesson) {
+                res.status(404).json({ error: 'Lesson not found' });
+                return;
+            }
+            const starter = findStarterLessonById(lesson.id);
+            const enriched = starter
+                ? enrichCurriculumLesson({ targetLanguage: lesson.targetLanguage, isStarter: true }, { ...lesson, sequenceNumber: lesson.unitNumber })
+                : lesson;
+            sendLessonPdf(req, res, enriched, starter?.id || lesson.id);
         }
         catch (e) {
             next(e);
@@ -267,6 +326,25 @@ export function createApiRouter(store, sessionMemory) {
                 lessons: [lesson],
             });
             res.status(201).json(bonusCurriculum);
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.get('/curriculums/:id/lessons/:lessonId/pdf', async (req, res, next) => {
+        try {
+            const curriculum = await store.getCurriculum(getUserId(req), req.params.id);
+            if (!curriculum) {
+                res.status(404).json({ error: 'Curriculum not found' });
+                return;
+            }
+            const lesson = (curriculum.lessons || []).find((item) => item.id === req.params.lessonId);
+            if (!lesson) {
+                res.status(404).json({ error: 'Curriculum lesson not found' });
+                return;
+            }
+            const enriched = enrichCurriculumLesson(curriculum, lesson);
+            sendLessonPdf(req, res, enriched, enriched.starterPdfId);
         }
         catch (e) {
             next(e);

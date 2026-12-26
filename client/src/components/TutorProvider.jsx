@@ -266,11 +266,27 @@ export function TutorProvider({ children }) {
             };
             ws.onmessage = (evt) => {
                 const msg = JSON.parse(evt.data);
+                if (import.meta.env.DEV) {
+                    console.debug('[tutor] websocket message', msg.type, msg);
+                }
                 switch (msg.type) {
                     case 'session_ready':
                         sessionIdRef.current = msg.sessionId;
                         setIsConnected(true);
                         setLiveMode(msg.mode || 'gemini-live');
+                        if (Array.isArray(msg.previousTurns)) {
+                            for (const turn of msg.previousTurns) {
+                                appendOrUpdateCaption(
+                                    turn.speaker === 'tutor' ? 'tutor' : 'user',
+                                    turn.targetText || turn.text || '',
+                                    true,
+                                    turn.turnId || 'restored',
+                                    turn.englishText || '',
+                                    turn.id || null,
+                                    ''
+                                );
+                            }
+                        }
                         if (msg.mode === 'text-only') {
                             audioRef.current?.stopMicCapture();
                             setIsMicActive(false);
@@ -296,7 +312,7 @@ export function TutorProvider({ children }) {
                             msg.targetText ?? msg.koreanText ?? msg.text ?? '',
                             Boolean(msg.isFinal),
                             msg.turnId || 't',
-                            msg.supportTranslation ?? msg.englishTranslation ?? '',
+                            msg.supportTranslation ?? msg.englishText ?? msg.englishTranslation ?? '',
                             msg.id || null,
                             msg.pronunciationGuide || ''
                         );
