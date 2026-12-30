@@ -31,8 +31,11 @@ export function WordDetailPopover({
   onClose,
 }) {
   const cardRef = useRef(null);
+  const [isMobile, setIsMobile] = React.useState(() => window.matchMedia('(max-width: 639px)').matches);
 
   useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 639px)');
+    const updateViewport = () => setIsMobile(mediaQuery.matches);
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
     };
@@ -41,11 +44,13 @@ export function WordDetailPopover({
         onClose();
       }
     };
+    mediaQuery.addEventListener('change', updateViewport);
     window.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
     return () => {
+      mediaQuery.removeEventListener('change', updateViewport);
       window.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [onClose]);
 
@@ -71,8 +76,9 @@ export function WordDetailPopover({
     }
   }
 
-  const targetWord = wordData?.targetWord || wordData?.dictionaryForm || wordData?.koreanWord || clickedWord;
+  const targetWord = wordData?.surfaceForm || wordData?.targetWord || wordData?.dictionaryForm || wordData?.koreanWord || clickedWord;
   const dictionaryForm = wordData?.dictionaryForm || wordData?.koreanWord || targetWord;
+  const partOfSpeech = wordData?.partOfSpeech || wordData?.wordType;
   const meaning = wordData?.nativeTranslation || wordData?.supportTranslation || wordData?.englishMeaning;
   const exampleTarget = wordData?.exampleTarget || wordData?.exampleKorean;
   const exampleTranslation = wordData?.exampleTranslation || wordData?.exampleEnglish;
@@ -89,41 +95,40 @@ export function WordDetailPopover({
     });
   };
 
-  const showSurfaceBadge =
-    wordData?.surfaceForm &&
-    dictionaryForm &&
-    wordData.surfaceForm !== dictionaryForm;
+  const showSurfaceBadge = dictionaryForm && dictionaryForm !== targetWord;
 
-  return (
+  const card = (
     <div
       ref={cardRef}
       role="dialog"
       aria-label="Vocabulary word details"
-      style={{ top: `${topPx}px`, left: `${leftPx}px`, width: `${cardWidth}px` }}
-      className="absolute z-40 rounded-2xl border border-indigo-200/90 bg-white/98 p-3.5 text-xs text-slate-800 shadow-xl ring-1 ring-slate-900/5 backdrop-blur-md"
+      aria-modal={isMobile}
+      style={isMobile ? undefined : { top: `${topPx}px`, left: `${leftPx}px`, width: `${cardWidth}px` }}
+      className="fixed inset-x-0 bottom-0 z-50 max-h-[78dvh] overflow-y-auto rounded-t-3xl border border-stone-900/10 bg-[#FFFDF8] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-sm text-stone-800 shadow-[0_-12px_40px_rgba(40,32,20,0.18)] sm:absolute sm:inset-auto sm:z-40 sm:max-h-[min(80vh,34rem)] sm:overflow-y-auto sm:rounded-2xl sm:border-stone-900/10 sm:bg-white sm:p-4 sm:text-xs sm:shadow-xl"
     >
+      <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-stone-300 sm:hidden" />
       <div className="flex items-start justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-lg font-bold tracking-tight text-slate-950">
+          <span className="text-xl font-bold tracking-tight text-stone-950">
             {targetWord}
           </span>
           {showSurfaceBadge && (
-            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
-              Dictionary form: {dictionaryForm}
+            <span className="rounded-md bg-stone-100 px-2 py-1 text-[10px] font-medium text-stone-600">
+              Lemma: {dictionaryForm}
             </span>
           )}
-          {wordData?.wordType && (
+          {partOfSpeech && (
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${getWordTypeStyle(wordData.wordType)}`}
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ring-1 ${getWordTypeStyle(partOfSpeech)}`}
             >
-              {wordData.wordType}
+              {partOfSpeech}
             </span>
           )}
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          className="rounded-full p-2 text-stone-400 hover:bg-stone-100 hover:text-stone-700"
           aria-label="Close word card"
         >
           <X className="h-3.5 w-3.5" />
@@ -139,24 +144,24 @@ export function WordDetailPopover({
         <p className="mt-2 rounded-xl bg-rose-50 px-2.5 py-2 text-rose-700">{error}</p>
       ) : (
         wordData && (
-          <div className="mt-1.5 space-y-2.5">
+          <div className="mt-2 space-y-3">
             {/* Standard romanization, natural pronunciation guide, IPA, and audio */}
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 px-2.5 py-1.5">
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-[#FAF6EE] px-3 py-2">
               <div className="min-w-0">
                 {wordData.romanization && (
-                  <p className="font-semibold text-indigo-700"><span className="mr-1 text-[9px] font-bold uppercase text-slate-400">Romanization</span>{wordData.romanization}</p>
+                  <p className="font-semibold text-amber-900"><span className="mr-1 text-[9px] font-bold uppercase text-stone-400">Romanization</span>{wordData.romanization}</p>
                 )}
-                {wordData.pronunciationGuide && (
-                  <p className="mt-0.5 text-xs font-semibold text-amber-800"><span className="mr-1 text-[9px] font-bold uppercase text-slate-400">Say it</span>{wordData.pronunciationGuide}</p>
+                {(wordData.pronunciationGuide || wordData.pronunciation_guide) && (
+                  <p className="mt-0.5 text-xs font-semibold text-amber-800"><span className="mr-1 text-[9px] font-bold uppercase text-stone-400">Say it</span>{wordData.pronunciationGuide || wordData.pronunciation_guide}</p>
                 )}
                 {wordData.ipa && (
-                  <p className="font-mono text-[11px] text-slate-500">/{wordData.ipa}/</p>
+                  <p className="font-mono text-[11px] text-stone-500">/{wordData.ipa}/</p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={handleSpeak}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm hover:bg-indigo-700"
+                className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full bg-stone-900 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-stone-700"
                 title="Listen to native pronunciation"
               >
                 <Volume2 className="h-3.5 w-3.5" />
@@ -164,33 +169,33 @@ export function WordDetailPopover({
               </button>
             </div>
             {wordData.phoneticNotes && (
-              <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-950">{wordData.phoneticNotes}</p>
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-950">{wordData.phoneticNotes}</p>
             )}
 
             {/* Meaning in the learner's support language */}
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
                 {supportLanguage} meaning
               </p>
-              <p className="mt-0.5 text-sm font-semibold text-slate-900">
+              <p className="mt-0.5 text-base font-semibold text-stone-900">
                 {meaning}
               </p>
               {wordData.usageNote && (
-                <p className="mt-0.5 text-[11px] text-slate-500">{wordData.usageNote}</p>
+                <p className="mt-0.5 text-xs text-stone-500">{wordData.usageNote}</p>
               )}
             </div>
 
             {/* Example Sentence */}
             {exampleTarget && (
-              <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div className="rounded-xl border border-stone-900/[0.08] bg-[#FFFDF8] p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
                   Example
                 </p>
-                <p className="mt-0.5 text-sm font-medium text-slate-900">
+                <p className="mt-0.5 text-sm font-medium text-stone-900">
                   {exampleTarget}
                 </p>
                 {exampleTranslation && (
-                  <p className="mt-0.5 text-[11px] text-slate-500">
+                  <p className="mt-0.5 text-xs text-stone-500">
                     {exampleTranslation}
                   </p>
                 )}
@@ -199,17 +204,24 @@ export function WordDetailPopover({
 
             {/* Zero-friction Auto-Collection Indicator */}
             <div className="flex items-center justify-between pt-0.5">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-200">
                 <Check className="h-3 w-3" />
-                Saved to Session Words ✓
+                Saved ✓
               </span>
               {wordData.cached && (
-                <span className="text-[10px] text-slate-400">Instant cache</span>
+                <span className="text-[10px] text-stone-400">Instant cache</span>
               )}
             </div>
           </div>
         )
       )}
     </div>
+  );
+
+  return (
+    <>
+      {isMobile && <button type="button" className="fixed inset-0 z-40 bg-stone-950/20" aria-label="Close word details" onClick={onClose} />}
+      {card}
+    </>
   );
 }

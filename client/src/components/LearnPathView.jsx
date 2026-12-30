@@ -238,6 +238,15 @@ export function LearnPathView({ currentLevel, onLevelUpdated, }) {
                   <FileDown className="h-3.5 w-3.5"/>
                   Lesson PDF
                 </a>
+                <a
+                  href={api.getLessonGuideUrl(selectedLesson.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200 transition hover:bg-indigo-100"
+                >
+                  <BookOpen className="h-3.5 w-3.5"/>
+                  Bonus Guide
+                </a>
                 <button type="button" onClick={() => setSlowMode((s) => !s)} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1 ${slowMode
                 ? 'bg-amber-100 text-amber-900 ring-amber-300'
                 : 'bg-slate-50 text-slate-700 ring-slate-200'}`}>

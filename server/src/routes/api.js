@@ -17,6 +17,14 @@ import {
     renderHtmlToPdfBuffer,
     renderLessonHtml,
 } from '../services/lessonPdf.js';
+import {
+    buildStudyGuideFilename,
+    findPreGeneratedStudyGuidePath,
+    getMasterGuideId,
+    getTopicGuideId,
+    readStudyGuidesManifest,
+    renderStudyGuideHtml,
+} from '../services/studyGuidePdf.js';
 import { SUPPORTED_CURRICULUM_LANGUAGES } from '../db/multiLangSeeds.js';
 import { previewIntervals } from '../services/srs.js';
 import { translateTranscriptText } from '../services/translator.js';
@@ -54,6 +62,41 @@ export function createApiRouter(store, sessionMemory) {
             targetLanguage: lessonData.targetLanguage,
             curriculumTitle: lessonData.curriculumTitle,
             interest: lessonData.interest,
+            includePrintToolbar: true,
+        });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(printableHtml);
+    };
+    const sendStudyGuidePdf = (req, res, { guideId, targetLanguage, title, kind = 'topic', topicLesson = null, allLessons = null }) => {
+        const inline = req.query.inline === '1' || req.query.inline === 'true';
+        const disposition = inline ? 'inline' : 'attachment';
+        const filename = buildStudyGuideFilename(targetLanguage, title, kind);
+        const preGeneratedPath = findPreGeneratedStudyGuidePath(guideId);
+        if (preGeneratedPath) {
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
+            res.send(fs.readFileSync(preGeneratedPath));
+            return;
+        }
+        const pdfHtml = renderStudyGuideHtml({
+            language: targetLanguage,
+            kind,
+            topicLesson,
+            allLessons,
+            includePrintToolbar: false,
+        });
+        const pdfBuffer = renderHtmlToPdfBuffer(pdfHtml);
+        if (pdfBuffer) {
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `${disposition}; filename="${filename}"`);
+            res.send(pdfBuffer);
+            return;
+        }
+        const printableHtml = renderStudyGuideHtml({
+            language: targetLanguage,
+            kind,
+            topicLesson,
+            allLessons,
             includePrintToolbar: true,
         });
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -178,6 +221,60 @@ export function createApiRouter(store, sessionMemory) {
         catch (e) {
             next(e);
         }
+    });
+    router.get('/lessons/:id/guide', async (req, res, next) => {
+        try {
+            const lesson = await store.getLesson(req.params.id);
+            if (!lesson) {
+                res.status(404).json({ error: 'Lesson not found' });
+                return;
+            }
+            const starter = findStarterLessonById(lesson.id);
+            const enriched = starter
+                ? enrichCurriculumLesson({ targetLanguage: lesson.targetLanguage, isStarter: true }, { ...lesson, sequenceNumber: lesson.unitNumber })
+                : lesson;
+            sendStudyGuidePdf(req, res, {
+                guideId: starter ? getTopicGuideId(starter.id) : null,
+                targetLanguage: enriched.targetLanguage,
+                title: enriched.title,
+                kind: 'topic',
+                topicLesson: enriched,
+            });
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.get('/study-guides', (req, res) => {
+        const manifest = readStudyGuidesManifest();
+        const lang = typeof req.query.lang === 'string' && req.query.lang.trim() ? req.query.lang.trim() : '';
+        const kind = typeof req.query.kind === 'string' && req.query.kind.trim() ? req.query.kind.trim() : '';
+        const guides = (manifest.guides || []).filter((g) => {
+            if (lang && g.targetLanguage.toLowerCase() !== lang.toLowerCase())
+                return false;
+            if (kind && g.kind !== kind)
+                return false;
+            return true;
+        });
+        res.json({
+            generatedAt: manifest.generatedAt,
+            totalGuides: guides.length,
+            guides,
+        });
+    });
+    router.get('/study-guides/:id/pdf', (req, res) => {
+        const manifest = readStudyGuidesManifest();
+        const entry = (manifest.guides || []).find((g) => g.id === req.params.id);
+        if (!entry) {
+            res.status(404).json({ error: 'Study guide not found' });
+            return;
+        }
+        sendStudyGuidePdf(req, res, {
+            guideId: entry.id,
+            targetLanguage: entry.targetLanguage,
+            title: entry.kind === 'master' ? 'complete' : entry.title,
+            kind: entry.kind,
+        });
     });
     router.post('/lessons/:id/complete', async (req, res, next) => {
         try {
@@ -345,6 +442,31 @@ export function createApiRouter(store, sessionMemory) {
             }
             const enriched = enrichCurriculumLesson(curriculum, lesson);
             sendLessonPdf(req, res, enriched, enriched.starterPdfId);
+        }
+        catch (e) {
+            next(e);
+        }
+    });
+    router.get('/curriculums/:id/lessons/:lessonId/guide', async (req, res, next) => {
+        try {
+            const curriculum = await store.getCurriculum(getUserId(req), req.params.id);
+            if (!curriculum) {
+                res.status(404).json({ error: 'Curriculum not found' });
+                return;
+            }
+            const lesson = (curriculum.lessons || []).find((item) => item.id === req.params.lessonId);
+            if (!lesson) {
+                res.status(404).json({ error: 'Curriculum lesson not found' });
+                return;
+            }
+            const enriched = enrichCurriculumLesson(curriculum, lesson);
+            sendStudyGuidePdf(req, res, {
+                guideId: enriched.starterPdfId ? getTopicGuideId(enriched.starterPdfId) : null,
+                targetLanguage: enriched.targetLanguage,
+                title: enriched.title,
+                kind: 'topic',
+                topicLesson: enriched,
+            });
         }
         catch (e) {
             next(e);

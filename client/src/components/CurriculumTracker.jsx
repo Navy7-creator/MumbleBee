@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, FileDown, LoaderCircle, Plus, SkipForward, Sparkles } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, FileDown, LoaderCircle, Plus, SkipForward, Sparkles } from 'lucide-react';
 import { api } from '@/lib/api';
 
 const INTEREST_SUGGESTIONS = {
@@ -30,6 +30,7 @@ export function CurriculumTracker({ language, onResume }) {
   const [curriculums, setCurriculums] = useState([]);
   const [knownWords, setKnownWords] = useState([]);
   const [grammarProgress, setGrammarProgress] = useState([]);
+  const [masterGuide, setMasterGuide] = useState(null);
   const [interest, setInterest] = useState('');
   const [tangent, setTangent] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -40,14 +41,16 @@ export function CurriculumTracker({ language, onResume }) {
   const refresh = useCallback(async () => {
     setError('');
     try {
-      const [items, vocabulary, grammar] = await Promise.all([
+      const [items, vocabulary, grammar, guideList] = await Promise.all([
         api.getCurriculums(language),
         api.getVocabulary({ status: 'known', lang: language }),
         api.getGrammarProgress(language),
+        api.getStudyGuides({ lang: language, kind: 'master' }).catch(() => ({ guides: [] })),
       ]);
       setCurriculums(items);
       setKnownWords(vocabulary);
       setGrammarProgress(grammar);
+      setMasterGuide(guideList?.guides?.[0] || null);
       setSelectedId((previous) => items.some((item) => item.id === previous)
         ? previous
         : (items.find((item) => item.status === 'active' && !item.isBonus)?.id || items[0]?.id || ''));
@@ -163,11 +166,23 @@ export function CurriculumTracker({ language, onResume }) {
               <h2 className="mt-1 text-2xl font-black">{selected.title}</h2>
               <p className="mt-1 text-sm text-stone-600">{selected.cefrLevel} · {selected.status}{selected.topicLocked ? ' · topic-locked' : ''}</p>
             </div>
-            {selected.lessons.some((lesson) => lesson.status === 'ongoing') && (
-              <button type="button" onClick={() => onResume?.(selected, selected.lessons.find((lesson) => lesson.status === 'ongoing'))} className="inline-flex items-center gap-2 rounded-full bg-amber-400 px-4 py-2 text-sm font-bold text-amber-950">
-                Resume where you left off <ArrowRight className="h-4 w-4" />
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {masterGuide && (
+                <a
+                  href={api.getStudyGuidePdfUrl(masterGuide.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-bold text-indigo-900 hover:bg-indigo-100"
+                >
+                  <BookOpen className="h-4 w-4" /> Complete {language} Guide (PDF)
+                </a>
+              )}
+              {selected.lessons.some((lesson) => lesson.status === 'ongoing') && (
+                <button type="button" onClick={() => onResume?.(selected, selected.lessons.find((lesson) => lesson.status === 'ongoing'))} className="inline-flex items-center gap-2 rounded-full bg-amber-400 px-4 py-2 text-sm font-bold text-amber-950">
+                  Resume where you left off <ArrowRight className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-3">
             <ProgressBar label="Vocabulary learned" value={vocabularyTargets.length ? learnedCount / vocabularyTargets.length : 0} />
@@ -196,6 +211,14 @@ export function CurriculumTracker({ language, onResume }) {
                       className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-50"
                     >
                       <FileDown className="h-3.5 w-3.5" /> PDF
+                    </a>
+                    <a
+                      href={api.getCurriculumLessonGuideUrl(selected.id, lesson.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" /> Bonus Guide
                     </a>
                     {lesson.status !== 'completed' && lesson.status !== 'skipped' && (
                       <>

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookMarked, Camera, Gauge, Hand, MessageSquare, Mic, MicOff, Pause, PhoneOff, Send, Sparkles, Volume2, Waves, X, } from 'lucide-react';
+import { BookMarked, Camera, Gauge, MessageSquare, Mic, Sparkles, Volume2, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { speakPhrase } from '@/lib/audioEngine';
 import { getClientLanguageMeta } from '@/lib/languages';
 import { LiveBilingualTranscript } from './LiveBilingualTranscript';
+import { VoiceComposerDock } from './VoiceComposerDock';
 import { useTutor } from './TutorProvider';
 export function TutorWidget({ embedded = false }) {
     const { isOpen, setIsOpen, activeTab, setActiveTab, isConnected, liveMode, isMicActive, isTutorSpeaking, playbackRate, captions, correctionCards, dueWordsInjected, recentMemoryToast, bumpMemoryVersion, targetLanguage, nativeLanguage, tutorName, tutorPersonality, focusTrack, shadowPhrase, connectLiveSession, endVoiceSession, sessionWords, addSessionWord, isWordInSession, setShowSessionSummary, toggleMic, startMic, stopMic, sendTextPrompt, sendVideoFrameBase64, triggerBargeIn, } = useTutor();
@@ -195,17 +196,17 @@ export function TutorWidget({ embedded = false }) {
     };
     return (<div className={embedded ? 'flex h-full min-h-0 w-full flex-col' : 'fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3'}>
       {/* Memory Extraction Toast */}
-      {recentMemoryToast && (<div className="flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+      {recentMemoryToast && !embedded && (<div className="flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
           <Sparkles className="h-3.5 w-3.5"/>
           <span>{recentMemoryToast}</span>
         </div>)}
 
       {/* Floating Tutor Chat */}
       {(isOpen || embedded) && (<div className={embedded
-            ? 'flex min-h-[70vh] w-full flex-1 flex-col overflow-hidden rounded-[2rem] border border-orange-100 bg-white shadow-sm'
+            ? 'mx-auto flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#FAF6EE] lg:max-w-4xl lg:rounded-[2rem] lg:border lg:border-stone-900/[0.08] lg:bg-white lg:shadow-sm'
             : 'flex h-[620px] max-h-[calc(100vh-7rem)] w-[450px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-slate-200/90 bg-white/95 shadow-2xl backdrop-blur-xl'}>
           {/* Header */}
-          <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-4 py-3 text-white">
+          {!embedded && <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-4 py-3 text-white">
             <div className="flex items-center gap-2.5">
               <div className="relative flex h-9 w-9 items-center justify-center rounded-full bg-orange-500/20 text-orange-300 ring-1 ring-orange-400/40">
                 <Sparkles className="h-4 w-4 text-orange-300" />
@@ -237,10 +238,10 @@ export function TutorWidget({ embedded = false }) {
                 <X className="h-4 w-4"/>
               </button>}
             </div>
-          </div>
+          </div>}
 
           {/* Mode Tabs */}
-          <div className="grid grid-cols-3 border-b border-slate-100 bg-slate-50/70 p-1 text-xs font-medium">
+          {!embedded && <div className="grid grid-cols-3 border-b border-slate-100 bg-slate-50/70 p-1 text-xs font-medium">
             {[
                 { id: 'voice', label: 'Live Voice Chat', icon: MessageSquare },
                 { id: 'vision', label: 'Camera Vision', icon: Camera },
@@ -253,21 +254,28 @@ export function TutorWidget({ embedded = false }) {
                   {tab.label}
                 </button>);
             })}
-          </div>
+          </div>}
 
           {/* Tier 3 Organic Reinforcement Banner */}
-          {dueWordsInjected.length > 0 && (<div className="flex items-center gap-1.5 overflow-x-auto border-b border-amber-100 bg-amber-50/80 px-3 py-1.5 text-[11px] text-amber-900">
+          {!embedded && dueWordsInjected.length > 0 && (<div className="flex items-center gap-1.5 overflow-x-auto border-b border-amber-100 bg-amber-50/80 px-3 py-1.5 text-[11px] text-amber-900">
               <span className="shrink-0 font-semibold">Weaving in:</span>
               {dueWordsInjected.map((w) => (<span key={w.id} className="shrink-0 rounded-full bg-white px-2 py-0.5 font-medium text-amber-800 ring-1 ring-amber-200">
                   {w.wordOrPhrase}
                 </span>))}
             </div>)}
+          {embedded && activeTab !== 'voice' && (
+            <div className="shrink-0 border-b border-stone-900/[0.06] bg-[#FAF6EE] px-3 py-1.5">
+                <button type="button" onClick={() => setActiveTab('voice')} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-600 hover:bg-white">
+                  ← Back to conversation
+                </button>
+            </div>
+          )}
           {liveMode === 'text-only' && (<div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
               Voice has had a full day. Your learning progress is safe—keep going here in text, and come back for voice later.
             </div>)}
 
           {/* Tab Body */}
-          {activeTab === 'voice' && (<div className="flex flex-1 flex-col overflow-hidden">
+          {activeTab === 'voice' && (<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <LiveBilingualTranscript
                 captions={captions}
                 correctionCards={correctionCards}
@@ -278,48 +286,28 @@ export function TutorWidget({ embedded = false }) {
                 playbackRate={playbackRate}
                 quickChips={langMeta.quickChips}
                 onSendPrompt={(chip) => void sendTextPrompt(chip)}
+                onSelectTool={setActiveTab}
                 onWordInteracted={addSessionWord}
                 isWordInSession={isWordInSession}
               />
 
-              {/* Voice Controls + End Session + Text Input */}
-              <div className="border-t border-slate-100 bg-white p-3">
-                <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <button type="button" disabled={liveMode === 'text-only'} onClick={() => void toggleMic()} className={`flex flex-1 items-center justify-center gap-2 rounded-2xl px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 ${isMicActive
-                    ? 'bg-orange-600 text-white shadow-md shadow-orange-200'
-                    : 'bg-slate-900 text-white hover:bg-slate-800'}`}>
-                    {isMicActive ? (<>
-                        <MicOff className="h-3.5 w-3.5"/>
-                        <span>Live Mic On</span>
-                      </>) : (<>
-                        {liveMode === 'text-only' ? <MicOff className="h-3.5 w-3.5"/> : <Mic className="h-3.5 w-3.5"/>}
-                        <span>{liveMode === 'text-only' ? 'Voice is resting today' : 'Hands-Free Voice'}</span>
-                      </>)}
-                  </button>
-
-                  <button type="button" disabled={liveMode === 'text-only'} onMouseDown={() => void startMic()} onMouseUp={() => stopMic()} onTouchStart={() => void startMic()} onTouchEnd={() => stopMic()} className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 active:bg-orange-100 disabled:cursor-not-allowed disabled:opacity-50" title="Hold to talk, release to send">
-                    <Hand className="h-3.5 w-3.5"/>
-                    Hold PTT
-                  </button>
-
-                  {isTutorSpeaking && (<button type="button" onClick={triggerBargeIn} className="flex items-center gap-1 rounded-2xl bg-rose-100 px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-200" title="Flush playback & interrupt">
-                      <Pause className="h-3.5 w-3.5"/>
-                      Barge-In
-                    </button>)}
-
-                  {(isConnected || captions.length > 0 || sessionWords.length > 0) && (<button type="button" onClick={endVoiceSession} className="flex items-center gap-1 rounded-2xl bg-indigo-50 px-2.5 py-2 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100" title="End voice chat and review words learned">
-                      <PhoneOff className="h-3.5 w-3.5"/>
-                      End
-                    </button>)}
-                </div>
-
-                <form onSubmit={handleSendText} className="flex items-center gap-2">
-                  <input type="text" value={inputText} onChange={(e) => setInputText(e.target.value)} placeholder='Ask "How do you say..." or chat...' className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-indigo-400 focus:bg-white"/>
-                  <button type="submit" className="rounded-xl bg-indigo-600 p-2 text-white hover:bg-indigo-700" aria-label="Send message">
-                    <Send className="h-3.5 w-3.5"/>
-                  </button>
-                </form>
-              </div>
+              <VoiceComposerDock
+                inputText={inputText}
+                onInputChange={(event) => setInputText(event.target.value)}
+                onSubmit={handleSendText}
+                isMicActive={isMicActive}
+                isTutorSpeaking={isTutorSpeaking}
+                isConnected={isConnected}
+                liveMode={liveMode}
+                captionsCount={captions.length}
+                sessionWordsCount={sessionWords.length}
+                onToggleMic={toggleMic}
+                onStartMic={startMic}
+                onStopMic={stopMic}
+                onOpenCamera={() => setActiveTab('vision')}
+                onBargeIn={triggerBargeIn}
+                onEndSession={endVoiceSession}
+              />
             </div>)}
 
           {/* Vision Tab */}

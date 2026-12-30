@@ -42,6 +42,21 @@ export const api = {
         `${API_BASE}/api/lessons/${encodeURIComponent(lessonId)}/pdf${inline ? '?inline=1' : ''}`,
     getCurriculumLessonPdfUrl: (curriculumId, lessonId, { inline = false } = {}) =>
         `${API_BASE}/api/curriculums/${encodeURIComponent(curriculumId)}/lessons/${encodeURIComponent(lessonId)}/pdf${inline ? '?inline=1' : ''}`,
+    getLessonGuideUrl: (lessonId, { inline = false } = {}) =>
+        `${API_BASE}/api/lessons/${encodeURIComponent(lessonId)}/guide${inline ? '?inline=1' : ''}`,
+    getCurriculumLessonGuideUrl: (curriculumId, lessonId, { inline = false } = {}) =>
+        `${API_BASE}/api/curriculums/${encodeURIComponent(curriculumId)}/lessons/${encodeURIComponent(lessonId)}/guide${inline ? '?inline=1' : ''}`,
+    getStudyGuides: (opts = {}) => {
+        const params = new URLSearchParams();
+        if (opts.lang)
+            params.set('lang', opts.lang);
+        if (opts.kind)
+            params.set('kind', opts.kind);
+        const qs = params.toString() ? `?${params.toString()}` : '';
+        return request(`/api/study-guides${qs}`);
+    },
+    getStudyGuidePdfUrl: (guideId, { inline = false } = {}) =>
+        `${API_BASE}/api/study-guides/${encodeURIComponent(guideId)}/pdf${inline ? '?inline=1' : ''}`,
     getCurriculums: (language) => request(`/api/curriculums?lang=${encodeURIComponent(language)}`),
     generateCurriculum: (interest, isBonus = false) => request('/api/curriculums/generate', {
         method: 'POST',

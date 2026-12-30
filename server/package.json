@@ -11,7 +11,8 @@
     "db:migrate": "node src/db/migrate.js",
     "db:seed": "node src/db/seedCli.js",
     "seed": "node src/db/seedCli.js",
-    "pdf:generate": "node scripts/generateLessonPdfs.js"
+    "pdf:generate": "node scripts/generateLessonPdfs.js",
+    "guides:generate": "node scripts/generateStudyGuides.js"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

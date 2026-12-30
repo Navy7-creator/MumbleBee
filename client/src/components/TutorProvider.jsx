@@ -208,7 +208,7 @@ export function TutorProvider({ children }) {
                     supportTranslation: resolvedTranslation,
                     englishTranslation: resolvedTranslation,
                     pronunciationGuide: pronunciationGuide || existing.pronunciationGuide || '',
-                    isFinal: Boolean(isFinal),
+                    isFinal: existing.isFinal || Boolean(isFinal),
                 };
                 return next.slice(-40);
             }

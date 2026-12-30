@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Clapperboard, Coffee, Download, LoaderCircle, MapPin, Music2, Sparkles, Utensils } from 'lucide-react';
+import { BookOpen, Clapperboard, Coffee, Download, ExternalLink, LoaderCircle, MapPin, Music2, Sparkles, Utensils } from 'lucide-react';
 import { api } from '@/lib/api';
+
+const GUIDE_LANGUAGES = ['All', 'Korean', 'Japanese', 'Mandarin', 'Thai', 'Spanish', 'French'];
 
 function getScenarioIcon(scenario) {
   const text = `${scenario.title} ${scenario.illustration}`.toLowerCase();
@@ -12,9 +14,11 @@ function getScenarioIcon(scenario) {
   return Sparkles;
 }
 
-export function StudyResources({ curriculumId }) {
+export function StudyResources({ curriculumId, language }) {
   const [workbooks, setWorkbooks] = useState([]);
   const [selectedId, setSelectedId] = useState('');
+  const [guides, setGuides] = useState([]);
+  const [guideLang, setGuideLang] = useState(language && GUIDE_LANGUAGES.includes(language) ? language : 'All');
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
@@ -24,8 +28,12 @@ export function StudyResources({ curriculumId }) {
   const refresh = useCallback(async () => {
     setError('');
     try {
-      const items = await api.getWorkbooks();
+      const [items, guidePayload] = await Promise.all([
+        api.getWorkbooks(),
+        api.getStudyGuides().catch(() => ({ guides: [] })),
+      ]);
       setWorkbooks(items);
+      setGuides(guidePayload?.guides || []);
       setSelectedId((previous) => items.some((item) => item.id === previous) ? previous : items[0]?.id || '');
     } catch (err) {
       setError(err.message || 'Could not load study resources.');
@@ -37,6 +45,18 @@ export function StudyResources({ curriculumId }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (language && GUIDE_LANGUAGES.includes(language)) {
+      setGuideLang(language);
+    }
+  }, [language]);
+
+  const filteredGuides = guideLang === 'All'
+    ? guides
+    : guides.filter((g) => g.targetLanguage === guideLang);
+  const masterGuides = filteredGuides.filter((g) => g.kind === 'master');
+  const topicGuides = filteredGuides.filter((g) => g.kind === 'topic');
 
   const generate = async () => {
     setGenerating(true);
@@ -58,6 +78,106 @@ export function StudyResources({ curriculumId }) {
 
   return (
     <div className="space-y-5">
+      {guides.length > 0 && (
+        <section className="print:hidden rounded-3xl border border-indigo-100 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-indigo-700">Bonus study guides · {guides.length} PDFs</p>
+              <h2 className="mt-1 text-xl font-black">Illustrated 10-chapter guides for every language &amp; topic</h2>
+              <p className="mt-1 text-sm text-stone-600">Full-colour cover, clickable contents, sound rules, vocab cards + mind maps, grammar through context, speech levels, dialogues, mistakes, practice + answer key, and revision sheet.</p>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {GUIDE_LANGUAGES.map((lang) => (
+              <button
+                key={lang}
+                type="button"
+                onClick={() => setGuideLang(lang)}
+                className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                  guideLang === lang
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-indigo-50 text-indigo-800 hover:bg-indigo-100'
+                }`}
+              >
+                {lang}
+              </button>
+            ))}
+          </div>
+
+          {masterGuides.length > 0 && (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {masterGuides.map((guide) => (
+                <div
+                  key={guide.id}
+                  className="flex flex-col justify-between rounded-2xl border border-indigo-100 p-4 text-white shadow-sm"
+                  style={{ background: `linear-gradient(135deg, ${guide.accent || '#4f46e5'}, #1e1b4b)` }}
+                >
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">Complete Language Guide · {guide.cefrLevel}</p>
+                    <h3 className="mt-1 text-base font-black">{guide.title}</h3>
+                    <p className="mt-1 text-xs text-white/85">{guide.subtitle}</p>
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <a
+                      href={api.getStudyGuidePdfUrl(guide.id, { inline: true })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-stone-900 hover:bg-amber-50"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> Open
+                    </a>
+                    <a
+                      href={api.getStudyGuidePdfUrl(guide.id)}
+                      className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-3 py-1.5 text-xs font-bold text-amber-950 hover:bg-amber-300"
+                    >
+                      <Download className="h-3.5 w-3.5" /> PDF ({Math.round((guide.sizeBytes || 0) / 1024)} KB)
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {topicGuides.length > 0 && (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {topicGuides.map((guide) => (
+                <div
+                  key={guide.id}
+                  className="flex flex-col justify-between rounded-2xl border border-orange-100 bg-[#fffaf0] p-4"
+                  style={{ borderTop: `4px solid ${guide.accent || '#d97706'}` }}
+                >
+                  <div>
+                    <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-stone-500">
+                      <BookOpen className="h-3.5 w-3.5" style={{ color: guide.accent || '#d97706' }} />
+                      {guide.targetLanguage} · {guide.cefrLevel} · Unit {guide.unitNumber}
+                    </p>
+                    <h3 className="mt-1 text-sm font-black text-stone-900">{guide.title}</h3>
+                    <p className="mt-1 text-xs text-stone-600">{guide.subtitle}</p>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <a
+                      href={api.getStudyGuidePdfUrl(guide.id, { inline: true })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                    >
+                      <ExternalLink className="h-3 w-3" /> Preview
+                    </a>
+                    <a
+                      href={api.getStudyGuidePdfUrl(guide.id)}
+                      className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-amber-950 hover:bg-amber-300"
+                    >
+                      <Download className="h-3 w-3" /> PDF
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
       <section className="print:hidden rounded-3xl border border-orange-100 bg-[#fffaf0] p-5">
         <p className="text-xs font-bold uppercase tracking-wider text-amber-800">Personalized study workbook</p>
         <h2 className="mt-1 text-xl font-black">A printable review built from your learning</h2>

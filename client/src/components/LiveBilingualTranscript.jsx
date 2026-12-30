@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Sparkles, Volume2 } from 'lucide-react';
+import { Eye, EyeOff, Settings2, Sparkles, Volume2 } from 'lucide-react';
 import { animate, splitText, stagger } from 'animejs';
 import { api } from '@/lib/api';
 import { speakPhrase } from '@/lib/audioEngine';
@@ -19,6 +19,7 @@ export function LiveBilingualTranscript({
   playbackRate = 1.0,
   quickChips = [],
   onSendPrompt,
+  onSelectTool,
   onWordInteracted,
   isWordInSession,
 }) {
@@ -130,75 +131,88 @@ export function LiveBilingualTranscript({
   };
 
   return (
-    <div ref={containerRef} className="relative flex flex-1 flex-col overflow-hidden">
-      {/* Immersion Subtitle Mode Toggle Bar */}
-      <div className="flex items-center justify-between border-b border-slate-100 bg-white/90 px-3.5 py-2 text-[11px]">
-        <span className="font-semibold text-slate-500">
-          Tap a word for its meaning &amp; pronunciation
-        </span>
-        <div className="flex items-center gap-1 rounded-full bg-slate-100 p-0.5 font-semibold">
-          {[
-            { id: 'show', label: 'Show translation', icon: Eye },
-            { id: 'blur', label: 'Blur translation', icon: Sparkles },
-            { id: 'hide', label: 'Hide translation', icon: EyeOff },
-          ].map((mode) => {
-            const Icon = mode.icon;
-            const active = translationMode === mode.id;
-            return (
+    <div ref={containerRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="z-10 flex shrink-0 items-center justify-between border-b border-stone-900/[0.06] bg-[#FAF6EE] px-4 py-1.5">
+        <span className="hidden text-xs text-stone-500 sm:inline">Tap a word to explore its meaning</span>
+        <div className="ml-auto flex items-center gap-1">
+          <details className="relative">
+            <summary className="flex cursor-pointer list-none items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-600 hover:bg-white [&::-webkit-details-marker]:hidden">
+              Coach
+            </summary>
+            <div className="absolute left-0 top-full z-30 mt-1 grid w-52 gap-1 rounded-xl border border-stone-900/10 bg-white p-1.5 shadow-lg">
+              {[{ id: 'shadow', label: 'Pronunciation coach', icon: Sparkles }].map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={(event) => {
+                    onSelectTool?.(id);
+                    event.currentTarget.closest('details').open = false;
+                  }}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-stone-600 hover:bg-amber-50 hover:text-amber-900"
+                >
+                  <Icon className="h-3.5 w-3.5" />{label}
+                </button>
+              ))}
+            </div>
+          </details>
+          <details className="relative">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-600 hover:bg-white [&::-webkit-details-marker]:hidden">
+              <Settings2 className="h-3.5 w-3.5" /> Display
+            </summary>
+            <div className="absolute right-0 top-full z-30 mt-1 w-[min(90vw,22rem)] rounded-xl border border-stone-900/10 bg-white p-3 shadow-lg">
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-wide text-stone-400">Translation</p>
+              <div className="flex gap-1 rounded-lg bg-stone-100 p-1">
+                {[
+                  { id: 'show', label: 'Show', icon: Eye },
+                  { id: 'blur', label: 'Blur', icon: Settings2 },
+                  { id: 'hide', label: 'Hide', icon: EyeOff },
+                ].map((mode) => {
+                  const Icon = mode.icon;
+                  const active = translationMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setTranslationMode(mode.id)}
+                      className={`inline-flex flex-1 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-semibold transition ${active ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-800'}`}
+                      title={mode.id === 'blur' ? 'Blur until tapped' : mode.id === 'hide' ? 'Hide translations' : `Show ${supportLanguage} translation`}
+                    >
+                      <Icon className="h-3 w-3" />{mode.label}
+                    </button>
+                  );
+                })}
+              </div>
               <button
-                key={mode.id}
                 type="button"
-                onClick={() => setTranslationMode(mode.id)}
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 transition ${
-                  active
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-                title={
-                  mode.id === 'blur'
-                    ? 'Blur translation until hover or tap'
-                    : mode.id === 'hide'
-                      ? 'Hide translation for pure immersion'
-                      : `Show ${supportLanguage} translation underneath`
-                }
+                aria-pressed={showPronunciation}
+                onClick={() => setShowPronunciation((show) => !show)}
+                className="mt-2 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
               >
-                <Icon className="h-3 w-3" />
-                {mode.label}
+                Pronunciation guide {showPronunciation ? 'on' : 'off'}
               </button>
-            );
-          })}
+              <p className="mb-1 mt-2 text-[10px] font-bold uppercase tracking-wide text-stone-400">Quick prompts</p>
+              <div className="flex flex-wrap gap-1.5">
+                {['Speak more slowly', 'Use simpler words', 'Make it more challenging', 'Explain in English', 'Stop translating everything', 'Give me a hint'].map((command) => (
+                  <button key={command} type="button" onClick={() => onSendPrompt?.(command)} className="rounded-full bg-[#FAF6EE] px-2.5 py-1.5 text-[11px] text-stone-700 hover:bg-amber-100">
+                    {command}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </details>
         </div>
-        <button
-          type="button"
-          aria-pressed={showPronunciation}
-          onClick={() => setShowPronunciation((show) => !show)}
-          className={`ml-2 rounded-full px-2.5 py-1 text-[10px] font-semibold ${showPronunciation ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-500'}`}
-        >
-          Pronunciation {showPronunciation ? 'on' : 'off'}
-        </button>
       </div>
-
-      <details className="border-b border-slate-100 bg-white px-3.5 py-2 text-[11px]">
-        <summary className="w-fit cursor-pointer font-semibold text-indigo-700">Quick commands</summary>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {['Speak more slowly', 'Use simpler words', 'Make it more challenging', 'Explain in English', 'Stop translating everything', 'Give me a hint'].map((command) => (
-            <button key={command} type="button" onClick={() => onSendPrompt?.(command)} className="rounded-full bg-slate-100 px-2.5 py-1 text-slate-700 hover:bg-indigo-50 hover:text-indigo-800">
-              {command}
-            </button>
-          ))}
-        </div>
-      </details>
 
       {/* Live Bilingual Transcript Stream */}
       <div
         ref={transcriptScrollRef}
         onScroll={handleTranscriptScroll}
-        className="flex-1 space-y-3.5 overflow-y-auto p-3.5"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-5"
         aria-label="Live bilingual conversation transcript"
       >
         {captions.length === 0 && (
-          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/80 p-4 text-xs text-slate-600">
-            <p className="font-semibold text-slate-800">
+          <div className="mx-auto w-full max-w-3xl rounded-2xl border border-stone-900/[0.08] bg-[#FFFDF8] p-5 text-sm text-stone-600">
+            <p className="font-semibold text-stone-900">
               Live Transcript · {targetLanguage}
             </p>
             <p className="mt-1">
@@ -212,7 +226,7 @@ export function LiveBilingualTranscript({
                     key={chip}
                     type="button"
                     onClick={() => onSendPrompt?.(chip)}
-                    className="rounded-full bg-white px-2.5 py-1 text-[11px] font-medium text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50"
+                    className="rounded-full bg-white px-3 py-1.5 text-xs font-medium text-amber-900 ring-1 ring-stone-900/[0.08] hover:bg-amber-50"
                   >
                     {chip}
                   </button>
@@ -235,10 +249,10 @@ export function LiveBilingualTranscript({
               className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
             >
               <div
-                className={`max-w-[92%] rounded-2xl px-4 py-3 shadow-xs transition ${
+                className={`max-w-[min(92%,75ch)] rounded-2xl px-4 py-3 transition sm:px-5 sm:py-4 ${
                   isUser
-                    ? 'bg-slate-900 text-white'
-                    : 'border border-slate-200/90 bg-white text-slate-950'
+                      ? 'bg-[#FDF3D7] text-[#1F1C18]'
+                      : 'border border-stone-900/[0.08] bg-white text-[#1F1C18]'
                 }`}
               >
                 {/* Primary target-language text */}
@@ -247,7 +261,7 @@ export function LiveBilingualTranscript({
                     if (element) captionElementsRef.current.set(turn.id, element);
                     else captionElementsRef.current.delete(turn.id);
                   }}
-                  className="text-lg font-medium leading-relaxed tracking-tight"
+                  className="text-lg font-medium leading-relaxed tracking-tight md:text-xl"
                 >
                   {tokens.map((tok) => {
                     if (tok.isWhitespace) {
@@ -265,11 +279,11 @@ export function LiveBilingualTranscript({
                           onClick={(e) => void handleWordClick(e, tok.cleanWord, primaryText)}
                           className={`cursor-pointer rounded-md px-0.5 text-left transition ${
                             isUser
-                              ? `hover:bg-white/20 hover:underline decoration-white/60 underline-offset-4 ${
-                                  collected ? 'bg-white/15 underline decoration-emerald-300/80' : ''
+                              ? `rounded-md hover:bg-amber-200/70 ${
+                                    collected ? 'bg-amber-200/80' : ''
                                 }`
-                              : `hover:bg-indigo-100/80 hover:text-indigo-950 hover:underline decoration-indigo-400/70 underline-offset-4 ${
-                                  collected ? 'bg-emerald-50 text-emerald-900 underline decoration-emerald-400' : ''
+                                : `rounded-md hover:bg-amber-100 hover:text-stone-950 ${
+                                    collected ? 'bg-amber-50 text-amber-950' : ''
                                 }`
                           }`}
                           title={`Click for ${targetLanguage} meaning, pronunciation & audio`}
@@ -286,7 +300,7 @@ export function LiveBilingualTranscript({
                 </p>
 
                 {showPronunciation && turn.pronunciationGuide && (
-                  <p className={`mt-1 text-xs leading-snug opacity-70 ${isUser ? 'text-slate-200' : 'text-indigo-700'}`}>
+                  <p className={`mt-1 text-xs leading-snug opacity-70 ${                  isUser ? 'text-amber-900/70' : 'text-amber-800'}`}>
                     {turn.pronunciationGuide}
                   </p>
                 )}
@@ -296,7 +310,7 @@ export function LiveBilingualTranscript({
                   <p
                     onClick={() => translationMode === 'blur' && toggleRevealTurn(turn.id)}
                     className={`mt-1.5 text-xs leading-snug opacity-65 transition ${
-                      isUser ? 'text-slate-200' : 'text-slate-600'
+                      isUser ? 'text-stone-600' : 'text-stone-500'
                     } ${
                       translationMode === 'blur' && !isRevealed
                         ? 'cursor-pointer select-none blur-[4px] hover:blur-none'
@@ -310,15 +324,12 @@ export function LiveBilingualTranscript({
               </div>
 
             {isUser && correctionCards.filter((card) => primaryText.toLowerCase().includes((card.userUtterance || '').toLowerCase())).map((card, index) => (
-              <aside key={`${turn.id}-correction-${index}`} className="mt-2 max-w-[92%] rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                <p className="font-bold">💡 Small correction</p>
-                <p className="mt-1"><span className="font-semibold">Your sentence:</span> {card.userUtterance}</p>
-                <p><span className="font-semibold">More natural:</span> {card.recastCorrection}</p>
-                {card.grammarNote && <p className="mt-0.5 text-amber-800">{card.grammarNote}</p>}
+              <aside key={`${turn.id}-correction-${index}`} className="mt-2 max-w-[min(92%,75ch)] rounded-full bg-amber-50 px-3 py-1.5 text-xs text-amber-950">
+                <span className="mr-1.5">💡</span><span className="font-semibold">A natural way to say it:</span> {card.recastCorrection}
               </aside>
             ))}
 
-              <div className="mt-1 flex items-center gap-2 px-1 text-[10px] text-slate-400">
+              <div className="mt-1 flex items-center gap-2 px-1 text-[10px] text-stone-400">
                 <span className="font-medium">
                   {isUser ? 'You' : tutorName}
                 </span>
@@ -332,7 +343,7 @@ export function LiveBilingualTranscript({
                       pcmChunksBase64: turn.audioChunksBase64,
                     })
                   }
-                  className="inline-flex items-center gap-1 font-medium text-indigo-600 hover:text-indigo-800"
+                  className="inline-flex items-center gap-1 font-medium text-amber-800 hover:text-amber-950"
                 >
                   <Volume2 className="h-3 w-3" />
                   Replay ({playbackRate}x)
